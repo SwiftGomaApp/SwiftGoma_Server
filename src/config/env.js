@@ -49,6 +49,11 @@ const env = {
       30000,
     ),
   },
+  database: {
+    url: process.env.DATABASE_URL || "",
+    poolMax: toNumber(process.env.DATABASE_POOL_MAX, 10),
+    connectTimeoutMs: toNumber(process.env.DATABASE_CONNECT_TIMEOUT_MS, 5000),
+  },
 
   mobileApps: {
     android: {

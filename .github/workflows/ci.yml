@@ -21,6 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
+    env:
+      # Throwaway CI database (created below); not a secret
+      DATABASE_URL: postgresql://swiftgoma:ci-password@127.0.0.1:5432/swiftgoma_ci
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -31,13 +35,16 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Install dependencies
+      - name: Install dependencies (runs prisma generate via postinstall)
         run: npm ci
 
       - name: Syntax check
         run: |
           find . -name "*.js" -not -path "./node_modules/*" -print0 \
             | xargs -0 -n1 node --check
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
 
       - name: Lint
         run: npm run lint --if-present
@@ -54,6 +61,21 @@ jobs:
           sudo apt-get install -y -qq redis-server
           sudo systemctl start redis-server
           redis-cli ping
+
+      - name: Start PostgreSQL (preinstalled on the runner, no Docker)
+        run: |
+          sudo systemctl start postgresql.service
+          for i in $(seq 1 10); do
+            pg_isready -h 127.0.0.1 && break
+            sleep 1
+          done
+          sudo -u postgres psql -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE swiftgoma WITH LOGIN PASSWORD 'ci-password';" \
+            -c "ALTER ROLE swiftgoma SET timezone TO 'UTC';"
+          sudo -u postgres createdb -O swiftgoma swiftgoma_ci
+
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
 
       - name: Smoke test (start API + worker like production, check responses)
         env:
@@ -89,9 +111,11 @@ jobs:
           done
           [ "$ready" = true ] || fail "Server did not answer on /api/health"
 
-          # 2. Health: Redis up
+          # 2. Health: Redis and PostgreSQL up
           [ "$(jq -r '.data.dependencies.redis' health.json)" = "up" ] \
             || fail "Redis is not reported as up"
+          [ "$(jq -r '.data.dependencies.database' health.json)" = "up" ] \
+            || fail "PostgreSQL is not reported as up"
 
           # 3. Worker heartbeat (the worker writes one at startup)
           worker_up=false

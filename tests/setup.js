@@ -11,3 +11,5 @@ process.env.APP_ANDROID_STORE_URL =
 process.env.APP_IOS_MIN_VERSION = "";
 process.env.APP_IOS_LATEST_VERSION = "";
 process.env.APP_IOS_STORE_URL = "";
+process.env.DATABASE_URL =
+  "postgresql://test:test@127.0.0.1:5432/swiftgoma_test";
