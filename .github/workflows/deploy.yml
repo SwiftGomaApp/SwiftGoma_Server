@@ -22,10 +22,12 @@ jobs:
     needs: ci
     if: ${{ vars.DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    environment:
+      name: production
 
     steps:
-      - name: Deploy over SSH
+      - name: Deploy over SSH (with automatic rollback)
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -33,31 +35,81 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           fingerprint: ${{ secrets.VPS_FINGERPRINT }}
-          command_timeout: 10m
+          command_timeout: 15m
           script: |
-            set -e
+            set -eu
+            APP_NAME="swiftgoma-server"
+            HEALTH_URL="http://127.0.0.1:3000/api/health"
             cd "${{ secrets.VPS_APP_DIR }}"
+
+            health_check() {
+              for i in $(seq 1 15); do
+                if curl -fsS "$HEALTH_URL"; then
+                  echo ""
+                  return 0
+                fi
+                sleep 2
+              done
+              return 1
+            }
+
+            echo "==> Pre-flight checks"
+            NODE_MAJOR=$(node -p "process.versions.node.split('.')[0]")
+            NODE_MINOR=$(node -p "process.versions.node.split('.')[1]")
+            if [ "$NODE_MAJOR" -lt 24 ] || { [ "$NODE_MAJOR" -eq 24 ] && [ "$NODE_MINOR" -lt 10 ]; }; then
+              echo "Node $(node -v) is too old: >= 24.10.0 required"
+              exit 1
+            fi
+            echo "Node $(node -v)"
+            systemctl is-active --quiet redis-server || { echo "Redis service is not running"; exit 1; }
+            echo "Redis service: active"
+            [ -f .env ] || { echo ".env is missing in the app directory"; exit 1; }
+            echo ".env: present"
+
+            PREVIOUS_COMMIT=$(git rev-parse HEAD)
+            echo "==> Current commit: $PREVIOUS_COMMIT"
 
             echo "==> Fetching latest main"
             git fetch --prune origin main
             git reset --hard origin/main
+            NEW_COMMIT=$(git rev-parse HEAD)
+            echo "==> New commit: $NEW_COMMIT"
 
             echo "==> Installing production dependencies"
             npm ci --omit=dev
 
             echo "==> Reloading app with PM2"
             pm2 reload ecosystem.config.js --env production
-            pm2 save
 
             echo "==> Health check"
-            for i in $(seq 1 15); do
-              if curl -fsS http://127.0.0.1:3000/api/health; then
-                echo ""
-                echo "Deploy OK"
-                exit 0
-              fi
-              sleep 2
-            done
-            echo "Health check failed after deploy"
-            pm2 logs swiftgoma-server --lines 50 --nostream
-            exit 1
+            if health_check; then
+              pm2 save
+              echo "Deploy OK: $PREVIOUS_COMMIT -> $NEW_COMMIT"
+              exit 0
+            fi
+
+            echo "!! Health check failed, rolling back to $PREVIOUS_COMMIT"
+            pm2 logs "$APP_NAME" --lines 50 --nostream || true
+
+            git reset --hard "$PREVIOUS_COMMIT"
+            npm ci --omit=dev
+            pm2 reload ecosystem.config.js --env production
+
+            if health_check; then
+              pm2 save
+              echo "Rollback OK: running $PREVIOUS_COMMIT again"
+            else
+              echo "!! Rollback health check failed too: check the server manually"
+              pm2 logs "$APP_NAME" --lines 50 --nostream || true
+            fi
+            exit 1 # the deploy failed either way
+
+      - name: Deploy summary
+        if: always()
+        run: |
+          {
+            echo "### Production deploy"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Triggered by: ${{ github.actor }} (${{ github.event_name }})"
+            echo "- Result: ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"

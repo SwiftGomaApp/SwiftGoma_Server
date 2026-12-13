@@ -1,18 +1,67 @@
-const app = require("./src/app");
+const Sentry = require("@sentry/node");
 const env = require("./src/config/env");
+const logger = require("./src/utils/logger");
+const { connectRedis, closeRedis } = require("./src/config/redis");
 
-const server = app.listen(env.port, (error) => {
-  if (error) {
-    console.error(`Failed to start server: ${error.message}`);
-    process.exit(1);
+let server;
+let isShuttingDown = false;
+
+async function start() {
+  await connectRedis();
+
+  const app = require("./src/app");
+
+  server = app.listen(env.port, (error) => {
+    if (error) {
+      logger.fatal({ err: error }, "Failed to start server");
+      process.exit(1);
+    }
+    logger.info({ port: env.port }, "SwiftGoma server started");
+  });
+}
+
+async function closeDependencies() {
+  try {
+    await closeRedis();
+  } catch (err) {
+    logger.error({ err }, "Error while closing Redis");
   }
-  console.log(`SwiftGoma server running on port ${env.port} (${env.nodeEnv})`);
-});
+  await Sentry.close(2000);
+}
 
 function shutdown(signal) {
-  console.log(`${signal} received, closing server...`);
-  server.close(() => process.exit(0));
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  logger.info({ signal }, "Shutdown started");
+
+  const forceExit = setTimeout(() => {
+    logger.error("Shutdown timed out, forcing exit");
+    process.exit(1);
+  }, env.shutdownTimeoutMs);
+  forceExit.unref();
+
+  if (!server) {
+    closeDependencies().finally(() => process.exit(0));
+    return;
+  }
+
+  server.close(async (closeError) => {
+    if (closeError) {
+      logger.error({ err: closeError }, "Error while closing HTTP server");
+    }
+    await closeDependencies();
+    logger.info("Shutdown complete");
+    process.exit(closeError ? 1 : 0);
+  });
+
+  server.closeIdleConnections();
 }
 
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+start().catch(async (err) => {
+  logger.fatal({ err }, "Startup failed");
+  await closeDependencies();
+  process.exit(1);
+});

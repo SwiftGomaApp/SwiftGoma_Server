@@ -47,19 +47,63 @@ jobs:
       - name: Security audit (production deps)
         run: npm audit --omit=dev --audit-level=high
 
-      - name: Smoke test (start server, call /api/health)
+      - name: Start Redis (native, no Docker)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq redis-server
+          sudo systemctl start redis-server
+          redis-cli ping
+
+      - name: Smoke test (start server like production, check responses)
         env:
           NODE_ENV: test
           PORT: 3000
+          REDIS_URL: redis://127.0.0.1:6379
+          SENTRY_DSN: ""
         run: |
-          node server.js &
+          set -u
+          node --import ./instrument.js server.js > server.log 2>&1 &
+          SERVER_PID=$!
+
+          fail() {
+            echo "::error::$1"
+            echo "----- server.log -----"
+            cat server.log
+            kill "$SERVER_PID" 2>/dev/null || true
+            exit 1
+          }
+
+          # 1. Wait for the server (stop early if it crashed)
+          ready=false
           for i in $(seq 1 20); do
-            if curl -fsS http://localhost:3000/api/health; then
-              echo ""
-              echo "Health check passed"
-              exit 0
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              fail "Server process exited during startup"
+            fi
+            if curl -fsS http://localhost:3000/api/health > health.json 2>/dev/null; then
+              ready=true
+              break
             fi
             sleep 1
           done
-          echo "Server did not answer on /api/health"
-          exit 1
+          [ "$ready" = true ] || fail "Server did not answer on /api/health"
+
+          # 2. Health: 200 + Redis up
+          echo "Health: $(cat health.json)"
+          [ "$(jq -r '.data.dependencies.redis' health.json)" = "up" ] \
+            || fail "Redis is not reported as up"
+
+          # 3. Unknown route: JSON 404 with the standard error shape
+          status=$(curl -s -o notfound.json -w "%{http_code}" http://localhost:3000/api/does-not-exist)
+          [ "$status" = "404" ] || fail "Expected 404 for unknown route, got $status"
+          [ "$(jq -r '.error.code' notfound.json)" = "ROUTE_NOT_FOUND" ] \
+            || fail "Unexpected 404 body: $(cat notfound.json)"
+
+          # 4. Security headers (helmet) and request ID
+          headers=$(curl -s -D - -o /dev/null http://localhost:3000/api/health)
+          echo "$headers" | grep -qi '^x-content-type-options: nosniff' || fail "Missing X-Content-Type-Options"
+          echo "$headers" | grep -qi '^content-security-policy:' || fail "Missing Content-Security-Policy"
+          echo "$headers" | grep -qi '^x-request-id:' || fail "Missing X-Request-Id"
+          if echo "$headers" | grep -qi '^x-powered-by:'; then fail "X-Powered-By should be disabled"; fi
+
+          echo "Smoke test passed"
+          kill "$SERVER_PID"
