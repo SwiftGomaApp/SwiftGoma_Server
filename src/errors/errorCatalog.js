@@ -8,10 +8,18 @@ const ERROR_CATALOG = {
     status: 400,
     message: "Le corps de la requête n'est pas un JSON valide.",
   },
+  INVALID_CLIENT_TYPE: {
+    status: 400,
+    message: "En-tête X-Client-Type invalide : utilisez « web » ou « mobile ».",
+  },
   UNAUTHENTICATED: { status: 401, message: "Authentification requise." },
   FORBIDDEN: {
     status: 403,
     message: "Vous n'avez pas accès à cette ressource.",
+  },
+  CSRF_FAILED: {
+    status: 403,
+    message: "Requête refusée pour des raisons de sécurité.",
   },
   NOT_FOUND: { status: 404, message: "Ressource introuvable." },
   ROUTE_NOT_FOUND: { status: 404, message: "Route introuvable." },
