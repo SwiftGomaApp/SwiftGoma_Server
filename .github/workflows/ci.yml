@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   build:
+    # Do not rename: "Install, check & smoke test" is a required status check in the rulesets
     name: Install, check & smoke test
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -54,31 +55,32 @@ jobs:
           sudo systemctl start redis-server
           redis-cli ping
 
-      - name: Smoke test (start server like production, check responses)
+      - name: Smoke test (start API + worker like production, check responses)
         env:
           NODE_ENV: test
           PORT: 3000
           REDIS_URL: redis://127.0.0.1:6379
-          SENTRY_DSN: ""
+          SENTRY_DSN: "" # Sentry stays off in CI
         run: |
           set -u
           node --import ./instrument.js server.js > server.log 2>&1 &
           SERVER_PID=$!
+          node --import ./instrument.js worker.js > worker.log 2>&1 &
+          WORKER_PID=$!
 
           fail() {
             echo "::error::$1"
-            echo "----- server.log -----"
-            cat server.log
-            kill "$SERVER_PID" 2>/dev/null || true
+            echo "----- server.log -----"; cat server.log
+            echo "----- worker.log -----"; cat worker.log
+            kill "$SERVER_PID" "$WORKER_PID" 2>/dev/null || true
             exit 1
           }
 
-          # 1. Wait for the server (stop early if it crashed)
+          # 1. Wait for the API (stop early if a process crashed)
           ready=false
           for i in $(seq 1 20); do
-            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-              fail "Server process exited during startup"
-            fi
+            kill -0 "$SERVER_PID" 2>/dev/null || fail "Server process exited during startup"
+            kill -0 "$WORKER_PID" 2>/dev/null || fail "Worker process exited during startup"
             if curl -fsS http://localhost:3000/api/health > health.json 2>/dev/null; then
               ready=true
               break
@@ -87,23 +89,49 @@ jobs:
           done
           [ "$ready" = true ] || fail "Server did not answer on /api/health"
 
-          # 2. Health: 200 + Redis up
-          echo "Health: $(cat health.json)"
+          # 2. Health: Redis up
           [ "$(jq -r '.data.dependencies.redis' health.json)" = "up" ] \
             || fail "Redis is not reported as up"
 
-          # 3. Unknown route: JSON 404 with the standard error shape
+          # 3. Worker heartbeat (the worker writes one at startup)
+          worker_up=false
+          for i in $(seq 1 20); do
+            kill -0 "$WORKER_PID" 2>/dev/null || fail "Worker process exited"
+            curl -fsS http://localhost:3000/api/health > health.json
+            if [ "$(jq -r '.data.dependencies.worker' health.json)" = "up" ]; then
+              worker_up=true
+              break
+            fi
+            sleep 1
+          done
+          echo "Health: $(cat health.json)"
+          [ "$worker_up" = true ] || fail "Worker is not reported as up"
+
+          # 4. Unknown route: JSON 404 with the standard error shape
           status=$(curl -s -o notfound.json -w "%{http_code}" http://localhost:3000/api/does-not-exist)
           [ "$status" = "404" ] || fail "Expected 404 for unknown route, got $status"
           [ "$(jq -r '.error.code' notfound.json)" = "ROUTE_NOT_FOUND" ] \
             || fail "Unexpected 404 body: $(cat notfound.json)"
 
-          # 4. Security headers (helmet) and request ID
+          # 5. Security headers (helmet) and request ID
           headers=$(curl -s -D - -o /dev/null http://localhost:3000/api/health)
           echo "$headers" | grep -qi '^x-content-type-options: nosniff' || fail "Missing X-Content-Type-Options"
           echo "$headers" | grep -qi '^content-security-policy:' || fail "Missing Content-Security-Policy"
           echo "$headers" | grep -qi '^x-request-id:' || fail "Missing X-Request-Id"
           if echo "$headers" | grep -qi '^x-powered-by:'; then fail "X-Powered-By should be disabled"; fi
 
+          # 6. Graceful shutdown of both processes
+          kill -TERM "$SERVER_PID" "$WORKER_PID"
+          for i in $(seq 1 15); do
+            if ! kill -0 "$SERVER_PID" 2>/dev/null && ! kill -0 "$WORKER_PID" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if kill -0 "$SERVER_PID" 2>/dev/null || kill -0 "$WORKER_PID" 2>/dev/null; then
+            fail "Processes did not shut down within 15 s"
+          fi
+          grep -q "Shutdown complete" server.log || fail "API did not shut down gracefully"
+          grep -q "Worker shutdown complete" worker.log || fail "Worker did not shut down gracefully"
+
           echo "Smoke test passed"
-          kill "$SERVER_PID"

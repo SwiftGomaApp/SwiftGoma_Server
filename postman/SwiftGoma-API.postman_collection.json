@@ -1,0 +1,557 @@
+{
+  "info": {
+    "name": "SwiftGoma API",
+    "description": "SwiftGoma server: health, app version policy, API v1 gate and core middlewares. Select the 'SwiftGoma - Local' environment before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Has X-Request-Id header', function () {",
+          "  pm.response.to.have.header('X-Request-Id');",
+          "});",
+          "",
+          "if (pm.response.code >= 400) {",
+          "  pm.test('Error uses the standard shape', function () {",
+          "    const body = pm.response.json();",
+          "    pm.expect(body.success).to.eql(false);",
+          "    pm.expect(body.error).to.have.property('code');",
+          "    pm.expect(body.error).to.have.property('message');",
+          "    pm.expect(body.error.requestId).to.eql(pm.response.headers.get('X-Request-Id'));",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('Status ok and Redis up', function () {",
+                  "  pm.expect(body.success).to.eql(true);",
+                  "  pm.expect(body.data.status).to.eql('ok');",
+                  "  pm.expect(body.data.dependencies.redis).to.eql('up');",
+                  "});",
+                  "pm.test('Worker status reported', function () {",
+                  "  pm.expect(['up', 'down', 'unknown']).to.include(body.data.dependencies.worker);",
+                  "});",
+                  "pm.test('Security headers present', function () {",
+                  "  pm.response.to.have.header('Content-Security-Policy');",
+                  "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "  pm.response.to.not.have.header('X-Powered-By');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{apiUrl}}/health",
+            "description": "200 when Redis is up, 503 when Redis is down. Worker status is informational (start it with npm run worker:dev)."
+          }
+        },
+        {
+          "name": "Debug error (dev only, tests Sentry)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 500 INTERNAL_ERROR', function () {",
+                  "  pm.response.to.have.status(500);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('INTERNAL_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{apiUrl}}/health/debug-error",
+            "description": "Throws on purpose. Creates an issue in Sentry when SENTRY_DSN is set. Not available in production (404 there)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "App version",
+      "item": [
+        {
+          "name": "Version policy (Android)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "const data = pm.response.json().data;",
+                  "pm.test('Returns an update status', function () {",
+                  "  pm.expect(['ok', 'update_available', 'update_required']).to.include(data.status);",
+                  "  pm.expect(data.platform).to.eql('android');",
+                  "  pm.expect(data.currentVersion).to.eql(pm.environment.get('appVersion'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{apiUrl}}/app/version?platform=android&version={{appVersion}}",
+            "description": "Startup check for mobile apps. Result depends on APP_ANDROID_MIN_VERSION / APP_ANDROID_LATEST_VERSION in .env."
+          }
+        },
+        {
+          "name": "Version policy (iOS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Platform is ios', function () {",
+                  "  pm.expect(pm.response.json().data.platform).to.eql('ios');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{apiUrl}}/app/version?platform=ios&version={{appVersion}}"
+          }
+        },
+        {
+          "name": "Missing platform (validation error)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 VALIDATION_FAILED', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_FAILED');",
+                  "});",
+                  "pm.test('Details point to the platform field', function () {",
+                  "  const details = pm.response.json().error.details;",
+                  "  pm.expect(details.some(function (d) { return d.field === 'platform' && d.location === 'query'; })).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{apiUrl}}/app/version?version={{appVersion}}"
+          }
+        },
+        {
+          "name": "Unknown platform (validation error)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 VALIDATION_FAILED', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_FAILED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{apiUrl}}/app/version?platform=windows&version={{appVersion}}"
+          }
+        },
+        {
+          "name": "Invalid semver",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 INVALID_APP_VERSION', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_APP_VERSION');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{apiUrl}}/app/version?platform=android&version=abc"
+          }
+        }
+      ]
+    },
+    {
+      "name": "API v1 gate",
+      "description": "No feature routes exist yet under /api/v1, so a request that passes the gate ends in 404 ROUTE_NOT_FOUND. That 404 proves the version and app checks let it through.",
+      "item": [
+        {
+          "name": "Web client passes the gate",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Passes the gate (404 ROUTE_NOT_FOUND)', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('ROUTE_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Client-Type", "value": "web" }],
+            "url": "{{apiUrl}}/v1/ping"
+          }
+        },
+        {
+          "name": "Mobile client with current version passes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Passes the gate (404 ROUTE_NOT_FOUND)', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('ROUTE_NOT_FOUND');",
+                  "});",
+                  "const latest = pm.response.headers.get('X-App-Update-Available');",
+                  "if (latest) { console.log('Soft update available: ' + latest); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "android" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" }
+            ],
+            "url": "{{apiUrl}}/v1/ping",
+            "description": "If APP_ANDROID_LATEST_VERSION is higher than appVersion, the response carries X-App-Update-Available."
+          }
+        },
+        {
+          "name": "Mobile client without version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 APP_VERSION_REQUIRED', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('APP_VERSION_REQUIRED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Client-Type", "value": "mobile" }],
+            "url": "{{apiUrl}}/v1/ping"
+          }
+        },
+        {
+          "name": "Invalid app version header",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 INVALID_APP_VERSION', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_APP_VERSION');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "android" },
+              { "key": "X-App-Version", "value": "abc" }
+            ],
+            "url": "{{apiUrl}}/v1/ping"
+          }
+        },
+        {
+          "name": "Outdated app is blocked (needs APP_ANDROID_MIN_VERSION)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403 APP_UPDATE_REQUIRED', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "  const error = pm.response.json().error;",
+                  "  pm.expect(error.code).to.eql('APP_UPDATE_REQUIRED');",
+                  "  pm.expect(error.details).to.have.property('minVersion');",
+                  "  pm.expect(error.details).to.have.property('storeUrl');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "android" },
+              { "key": "X-App-Version", "value": "{{outdatedAppVersion}}" }
+            ],
+            "url": "{{apiUrl}}/v1/ping",
+            "description": "Only blocks when .env has APP_ANDROID_MIN_VERSION above outdatedAppVersion (e.g. APP_ANDROID_MIN_VERSION=1.2.0). With it empty, this test fails on purpose: there's nothing to enforce."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Middlewares",
+      "item": [
+        {
+          "name": "Unknown route (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404 ROUTE_NOT_FOUND', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('ROUTE_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{apiUrl}}/does-not-exist"
+          }
+        },
+        {
+          "name": "Invalid X-Client-Type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 INVALID_CLIENT_TYPE', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_CLIENT_TYPE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Client-Type", "value": "tv" }],
+            "url": "{{apiUrl}}/health"
+          }
+        },
+        {
+          "name": "Invalid JSON body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 INVALID_JSON', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_JSON');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{bad json",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{apiUrl}}/v1/ping"
+          }
+        },
+        {
+          "name": "CSRF: cookie write without web origin is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403 CSRF_FAILED', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('CSRF_FAILED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Cookie", "value": "swg-access-token=test" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{apiUrl}}/v1/ping"
+          }
+        },
+        {
+          "name": "CSRF: cookie write from web origin passes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Passes CSRF (404 ROUTE_NOT_FOUND, not 403)', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('ROUTE_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Cookie", "value": "swg-access-token=test" },
+              { "key": "X-Client-Type", "value": "web" },
+              { "key": "Origin", "value": "{{webOrigin}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{apiUrl}}/v1/ping",
+            "description": "webOrigin must be listed in CORS_ORIGINS in .env."
+          }
+        },
+        {
+          "name": "CORS: allowed origin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Allow-Origin echoes the web origin', function () {",
+                  "  pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.eql(pm.environment.get('webOrigin'));",
+                  "  pm.expect(pm.response.headers.get('Access-Control-Allow-Credentials')).to.eql('true');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Origin", "value": "{{webOrigin}}" }],
+            "url": "{{apiUrl}}/health"
+          }
+        },
+        {
+          "name": "CORS: unknown origin gets no CORS headers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('No Access-Control-Allow-Origin header', function () {",
+                  "  pm.response.to.not.have.header('Access-Control-Allow-Origin');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Origin", "value": "https://evil.example" }],
+            "url": "{{apiUrl}}/health"
+          }
+        },
+        {
+          "name": "Request ID is echoed when valid",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('X-Request-Id echoed back', function () {",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.eql('postman-test-request-0001');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Request-Id", "value": "postman-test-request-0001" }
+            ],
+            "url": "{{apiUrl}}/health"
+          }
+        }
+      ]
+    }
+  ]
+}
