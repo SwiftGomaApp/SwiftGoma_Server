@@ -20,6 +20,7 @@ function toOptional(value) {
 
 const nodeEnv = process.env.NODE_ENV || "development";
 const isProduction = nodeEnv === "production";
+const redisKeyPrefix = process.env.REDIS_KEY_PREFIX || "swg:";
 
 const env = {
   nodeEnv,
@@ -38,8 +39,15 @@ const env = {
   },
   redis: {
     url: process.env.REDIS_URL || "redis://127.0.0.1:6379",
-    keyPrefix: process.env.REDIS_KEY_PREFIX || "swg:",
+    keyPrefix: redisKeyPrefix,
     connectTimeoutMs: toNumber(process.env.REDIS_CONNECT_TIMEOUT_MS, 10000),
+  },
+  queue: {
+    prefix: `${redisKeyPrefix}bull`,
+    workerShutdownTimeoutMs: toNumber(
+      process.env.WORKER_SHUTDOWN_TIMEOUT_MS,
+      30000,
+    ),
   },
 
   mobileApps: {

@@ -1,8 +1,10 @@
 const env = require("../config/env");
 const { pingRedis } = require("../config/redis");
+const systemViewModel = require("./system.viewmodel");
 
 async function getStatus() {
   const redisUp = await pingRedis();
+  const worker = redisUp ? await systemViewModel.getWorkerStatus() : "unknown";
 
   return {
     status: redisUp ? "ok" : "degraded",
@@ -11,6 +13,7 @@ async function getStatus() {
     timestamp: new Date(),
     dependencies: {
       redis: redisUp ? "up" : "down",
+      worker,
     },
   };
 }

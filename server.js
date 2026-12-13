@@ -2,6 +2,8 @@ const Sentry = require("@sentry/node");
 const env = require("./src/config/env");
 const logger = require("./src/utils/logger");
 const { connectRedis, closeRedis } = require("./src/config/redis");
+const { closeQueueConnections } = require("./src/config/queue");
+const { closeQueues } = require("./src/queues");
 
 let server;
 let isShuttingDown = false;
@@ -21,10 +23,17 @@ async function start() {
 }
 
 async function closeDependencies() {
-  try {
-    await closeRedis();
-  } catch (err) {
-    logger.error({ err }, "Error while closing Redis");
+  const steps = [
+    ["queues", closeQueues],
+    ["queue connections", closeQueueConnections],
+    ["redis", closeRedis],
+  ];
+  for (const [name, close] of steps) {
+    try {
+      await close();
+    } catch (err) {
+      logger.error({ err }, `Error while closing ${name}`);
+    }
   }
   await Sentry.close(2000);
 }
