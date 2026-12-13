@@ -1,7 +1,7 @@
 const pino = require("pino");
 const env = require("../config/env");
 
-const usePretty = !env.isProduction && process.stdout.isTTY;
+const usePretty = !env.isProduction && !env.isTest && process.stdout.isTTY;
 
 const logger = pino({
   level: env.logLevel,
