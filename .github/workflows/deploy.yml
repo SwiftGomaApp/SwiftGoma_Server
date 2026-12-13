@@ -1,0 +1,63 @@
+name: Deploy (production)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # manual "Run workflow" button
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false # never cut a deploy in half
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to Hostinger VPS
+    needs: ci
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          port: ${{ secrets.VPS_PORT }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          fingerprint: ${{ secrets.VPS_FINGERPRINT }}
+          command_timeout: 10m
+          script: |
+            set -e
+            cd "${{ secrets.VPS_APP_DIR }}"
+
+            echo "==> Fetching latest main"
+            git fetch --prune origin main
+            git reset --hard origin/main
+
+            echo "==> Installing production dependencies"
+            npm ci --omit=dev
+
+            echo "==> Reloading app with PM2"
+            pm2 reload ecosystem.config.js --env production
+            pm2 save
+
+            echo "==> Health check"
+            for i in $(seq 1 15); do
+              if curl -fsS http://127.0.0.1:3000/api/health; then
+                echo ""
+                echo "Deploy OK"
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Health check failed after deploy"
+            pm2 logs swiftgoma-server --lines 50 --nostream
+            exit 1
