@@ -1,8 +1,7 @@
-function notFound(req, res) {
-  res.status(404).json({
-    success: false,
-    error: { code: "NOT_FOUND", message: "Route introuvable." },
-  });
+const { createError } = require("../errors");
+
+function notFound(req, res, next) {
+  next(createError("ROUTE_NOT_FOUND"));
 }
 
 module.exports = notFound;

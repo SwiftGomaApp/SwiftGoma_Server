@@ -1,0 +1,9 @@
+{
+  "watch": ["src", "server.js", "instrument.js"],
+  "ext": "js,json",
+  "ignore": ["node_modules", "logs", "*.test.js"],
+  "execMap": {
+    "js": "node --env-file-if-exists=.env --import ./instrument.js"
+  },
+  "delay": 500
+}
