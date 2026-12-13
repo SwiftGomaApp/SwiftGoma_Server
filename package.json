@@ -9,7 +9,10 @@
     "start": "node --env-file-if-exists=.env --import ./instrument.js server.js",
     "dev": "nodemon server.js",
     "worker": "node --env-file-if-exists=.env --import ./instrument.js worker.js",
-    "worker:dev": "nodemon worker.js"
+    "worker:dev": "nodemon worker.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
   },
   "engines": {
     "node": ">=24.10.0"
@@ -32,7 +35,9 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "@vitest/coverage-v8": "^5.1.2",
     "nodemon": "^3.1.14",
-    "pino-pretty": "^13.2.0"
+    "pino-pretty": "^13.2.0",
+    "vitest": "^5.1.2"
   }
 }
