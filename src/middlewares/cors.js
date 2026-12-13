@@ -2,14 +2,12 @@ const cors = require("cors");
 const env = require("../config/env");
 const { HEADERS } = require("../config/constants");
 
-const allowedOrigns = new Set(env.corsOrigins);
+const allowedOrigins = new Set(env.corsOrigins);
 
 const corsMiddleware = cors({
   origin(origin, callback) {
-    callback(null, Boolean(origin) && allowedOrigns.has(origin));
+    callback(null, Boolean(origin) && allowedOrigins.has(origin));
   },
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
   allowedHeaders: [
@@ -17,12 +15,18 @@ const corsMiddleware = cors({
     "Authorization",
     HEADERS.CLIENT_TYPE,
     HEADERS.REQUEST_ID,
+    HEADERS.APP_PLATFORM,
+    HEADERS.APP_VERSION,
   ],
   exposedHeaders: [
     HEADERS.REQUEST_ID,
+    HEADERS.APP_UPDATE_AVAILABLE,
     "RateLimit",
     "RateLimit-Policy",
     "Retry-After",
+    "Deprecation",
+    "Sunset",
+    "Link",
   ],
   maxAge: 600,
 });

@@ -13,6 +13,11 @@ function toList(value) {
     .filter(Boolean);
 }
 
+function toOptional(value) {
+  const trimmed = (value || "").trim();
+  return trimmed === "" ? null : trimmed;
+}
+
 const nodeEnv = process.env.NODE_ENV || "development";
 const isProduction = nodeEnv === "production";
 
@@ -30,6 +35,19 @@ const env = {
   rateLimit: {
     windowMs: toNumber(process.env.RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
     limit: toNumber(process.env.RATE_LIMIT_MAX, 300),
+  },
+  // Mobile app update policy (empty = no check for that platform)
+  mobileApps: {
+    android: {
+      minVersion: toOptional(process.env.APP_ANDROID_MIN_VERSION),
+      latestVersion: toOptional(process.env.APP_ANDROID_LATEST_VERSION),
+      storeUrl: toOptional(process.env.APP_ANDROID_STORE_URL),
+    },
+    ios: {
+      minVersion: toOptional(process.env.APP_IOS_MIN_VERSION),
+      latestVersion: toOptional(process.env.APP_IOS_LATEST_VERSION),
+      storeUrl: toOptional(process.env.APP_IOS_STORE_URL),
+    },
   },
   sentry: {
     dsn: process.env.SENTRY_DSN || "",
