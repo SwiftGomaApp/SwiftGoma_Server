@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in the API doesn't work as expected
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. Please fill in as much as you can.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Accounts / authentication
+        - Account recovery
+        - Seller onboarding (KYC / shop)
+        - Rider onboarding / contracts
+        - Catalogue / categories
+        - Products / search
+        - Exchange rate
+        - Payments / wallets / withdrawals
+        - Advertising
+        - Infrastructure / deploy
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the endpoint, method and the response you got.
+      placeholder: "POST /api/... returned 500 instead of 400"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - Local
+        - Production (VPS)
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Paste relevant logs. Remove any personal data, tokens or keys first.
+      render: shell

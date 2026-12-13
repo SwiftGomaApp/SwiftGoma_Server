@@ -1,0 +1,6 @@
+# Every file: request a review from the owner(s)
+*                     @gbalekage
+
+# CI/CD and deploy config need an extra careful review
+/.github/             @gbalekage
+/ecosystem.config.js  @gbalekage

@@ -1,0 +1,39 @@
+name: Feature request
+description: Propose a new feature or a change to the spec
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What need or problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Endpoints, data, rules, messages.
+    validations:
+      required: true
+  - type: input
+    id: spec
+    attributes:
+      label: Spec section
+      description: Related section of the project documentation, if any
+      placeholder: "Fonctionnalité : Produits"
+  - type: checkboxes
+    id: roles
+    attributes:
+      label: Roles affected
+      options:
+        - label: Buyer
+        - label: Seller
+        - label: Rider
+        - label: Administrator
+        - label: Support
+  - type: textarea
+    id: notes
+    attributes:
+      label: Open questions / notes
