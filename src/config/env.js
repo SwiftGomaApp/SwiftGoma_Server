@@ -36,7 +36,12 @@ const env = {
     windowMs: toNumber(process.env.RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
     limit: toNumber(process.env.RATE_LIMIT_MAX, 300),
   },
-  // Mobile app update policy (empty = no check for that platform)
+  redis: {
+    url: process.env.REDIS_URL || "redis://127.0.0.1:6379",
+    keyPrefix: process.env.REDIS_KEY_PREFIX || "swg:",
+    connectTimeoutMs: toNumber(process.env.REDIS_CONNECT_TIMEOUT_MS, 10000),
+  },
+
   mobileApps: {
     android: {
       minVersion: toOptional(process.env.APP_ANDROID_MIN_VERSION),

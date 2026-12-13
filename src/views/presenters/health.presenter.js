@@ -6,6 +6,7 @@ function present(status) {
       environment: status.environment,
       uptime: status.uptimeSeconds,
       timestamp: status.timestamp.toISOString(),
+      dependencies: status.dependencies,
     },
   };
 }
