@@ -12,6 +12,18 @@ const ERROR_CATALOG = {
     status: 400,
     message: "En-tête X-Client-Type invalide : utilisez « web » ou « mobile ».",
   },
+  INVALID_APP_PLATFORM: {
+    status: 400,
+    message: "Plateforme de l'application invalide.",
+  },
+  INVALID_APP_VERSION: {
+    status: 400,
+    message: "Version de l'application invalide.",
+  },
+  APP_VERSION_REQUIRED: {
+    status: 400,
+    message: "La plateforme et la version de l'application sont requises.",
+  },
   UNAUTHENTICATED: { status: 401, message: "Authentification requise." },
   FORBIDDEN: {
     status: 403,
@@ -21,9 +33,18 @@ const ERROR_CATALOG = {
     status: 403,
     message: "Requête refusée pour des raisons de sécurité.",
   },
+  APP_UPDATE_REQUIRED: {
+    status: 403,
+    message: "Une mise à jour de l'application est nécessaire pour continuer.",
+  },
   NOT_FOUND: { status: 404, message: "Ressource introuvable." },
   ROUTE_NOT_FOUND: { status: 404, message: "Route introuvable." },
   CONFLICT: { status: 409, message: "Cette ressource existe déjà." },
+  API_VERSION_SUNSET: {
+    status: 410,
+    message:
+      "Cette version de l'API n'est plus disponible. Mettez à jour l'application.",
+  },
   PAYLOAD_TOO_LARGE: {
     status: 413,
     message: "La requête est trop volumineuse.",
