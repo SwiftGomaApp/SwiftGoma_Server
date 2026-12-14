@@ -82,6 +82,19 @@ const env = {
     helpUrl: process.env.BRAND_HELP_URL || "https://swiftgoma.com/help",
   },
 
+  auth: {
+    accessTokenSecret: process.env.AUTH_ACCESS_TOKEN_SECRET || "",
+    codePepper: process.env.AUTH_CODE_PEPPER || "",
+    accessTokenTtlSeconds: toNumber(
+      process.env.AUTH_ACCESS_TOKEN_TTL_SECONDS,
+      15 * 60,
+    ),
+    refreshTokenTtlDays: toNumber(process.env.AUTH_REFRESH_TOKEN_TTL_DAYS, 30),
+    cookieDomain: toOptional(process.env.AUTH_COOKIE_DOMAIN),
+    issuer: "swiftgoma-api",
+    audience: "swiftgoma",
+  },
+
   mobileApps: {
     android: {
       minVersion: toOptional(process.env.APP_ANDROID_MIN_VERSION),

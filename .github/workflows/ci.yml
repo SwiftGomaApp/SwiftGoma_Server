@@ -24,6 +24,9 @@ jobs:
     env:
       # Throwaway CI database (created below); not a secret
       DATABASE_URL: postgresql://swiftgoma:ci-password@127.0.0.1:5432/swiftgoma_ci
+      # Throwaway CI-only auth secrets (>= 32 bytes); never used outside CI
+      AUTH_ACCESS_TOKEN_SECRET: ci-only-access-token-secret-0123456789abcdef
+      AUTH_CODE_PEPPER: ci-only-code-pepper-0123456789abcdefghijklmnop
 
     steps:
       - name: Checkout
@@ -82,6 +85,7 @@ jobs:
           NODE_ENV: test
           PORT: 3000
           REDIS_URL: redis://127.0.0.1:6379
+          EMAIL_TRANSPORT: log # never send real email from CI
           SENTRY_DSN: "" # Sentry stays off in CI
         run: |
           set -u
@@ -144,7 +148,21 @@ jobs:
           echo "$headers" | grep -qi '^x-request-id:' || fail "Missing X-Request-Id"
           if echo "$headers" | grep -qi '^x-powered-by:'; then fail "X-Powered-By should be disabled"; fi
 
-          # 6. Graceful shutdown of both processes
+          # 6. Auth: routes mounted, sign-up accepted, protected route refuses anonymous calls
+          status=$(curl -s -o register.json -w "%{http_code}" \
+            -X POST http://localhost:3000/api/v1/auth/register \
+            -H "Content-Type: application/json" \
+            -H "X-Client-Type: web" \
+            -d '{"name":"CI Test","email":"ci-smoke@example.com","dateOfBirth":"1995-06-15","app":"buyer","acceptTerms":true}')
+          [ "$status" = "202" ] || fail "Expected 202 from register, got $status: $(cat register.json)"
+
+          status=$(curl -s -o me.json -w "%{http_code}" http://localhost:3000/api/v1/users/me \
+            -H "X-Client-Type: web")
+          [ "$status" = "401" ] || fail "Expected 401 from /users/me without token, got $status"
+          [ "$(jq -r '.error.code' me.json)" = "UNAUTHENTICATED" ] \
+            || fail "Unexpected /users/me body: $(cat me.json)"
+
+          # 7. Graceful shutdown of both processes
           kill -TERM "$SERVER_PID" "$WORKER_PID"
           for i in $(seq 1 15); do
             if ! kill -0 "$SERVER_PID" 2>/dev/null && ! kill -0 "$WORKER_PID" 2>/dev/null; then

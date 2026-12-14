@@ -37,4 +37,16 @@ const strictLimiter = createRateLimiter({
   failOpen: false,
 });
 
-module.exports = { createRateLimiter, globalLimiter, strictLimiter };
+const authLimiter = createRateLimiter({
+  name: "auth",
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  failOpen: false,
+});
+
+module.exports = {
+  createRateLimiter,
+  globalLimiter,
+  strictLimiter,
+  authLimiter,
+};
