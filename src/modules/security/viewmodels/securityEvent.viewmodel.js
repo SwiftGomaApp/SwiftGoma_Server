@@ -10,6 +10,12 @@ const SECURITY_EVENTS = Object.freeze({
   DEVICE_LIMIT_SIGN_OUT: "device_limit_sign_out",
   TOKEN_REUSE_DETECTED: "token_reuse_detected",
   LOGOUT: "logout",
+  SESSION_REVOKED: "session_revoked",
+  OTHER_SESSIONS_REVOKED: "other_sessions_revoked",
+  ALL_SESSIONS_REVOKED: "all_sessions_revoked",
+  DEVICE_RENAMED: "device_renamed",
+  DEVICE_REMOVED: "device_removed",
+  ACCOUNT_LOCKED: "account_locked",
 });
 
 async function record({

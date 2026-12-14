@@ -2,6 +2,8 @@ const { COOKIES } = require("../config/constants");
 const { createError } = require("../errors");
 const sessionViewModel = require("../modules/sessions/viewmodels/session.viewmodel");
 
+const RECENT_AUTH_MS = 10 * 60 * 1000;
+
 function extractAccessToken(req) {
   const header = req.get("Authorization");
   if (header && header.startsWith("Bearer ")) {
@@ -32,4 +34,19 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { requireAuth, requireRole, extractAccessToken };
+function requireRecentAuth(req, res, next) {
+  const authenticatedAt = req.auth?.authenticatedAt;
+  const age = authenticatedAt
+    ? Date.now() - new Date(authenticatedAt).getTime()
+    : Infinity;
+  if (!(age <= RECENT_AUTH_MS)) return next(createError("REAUTH_REQUIRED"));
+  next();
+}
+
+module.exports = {
+  RECENT_AUTH_MS,
+  requireAuth,
+  requireRole,
+  requireRecentAuth,
+  extractAccessToken,
+};

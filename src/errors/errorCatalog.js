@@ -87,6 +87,14 @@ const ERROR_CATALOG = {
     status: 429,
     message: "Trop de codes demandés. Réessayez dans une heure.",
   },
+  INVALID_ACTION_TOKEN: {
+    status: 400,
+    message: "Ce lien est invalide ou a expiré.",
+  },
+  REAUTH_REQUIRED: {
+    status: 403,
+    message: "Pour votre sécurité, reconnectez-vous pour continuer.",
+  },
 };
 
 module.exports = ERROR_CATALOG;

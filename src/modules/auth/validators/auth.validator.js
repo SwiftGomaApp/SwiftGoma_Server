@@ -27,7 +27,13 @@ const registerBody = z.object({
 });
 
 const emailBody = z.object({ email });
+const notMeBody = z.object({
+  token: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{43}$/, "Lien invalide."),
+});
 
 const verifyCodeBody = z.object({ email, code, app, device });
 
-module.exports = { registerBody, emailBody, verifyCodeBody };
+module.exports = { registerBody, emailBody, verifyCodeBody, notMeBody };
