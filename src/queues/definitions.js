@@ -1,5 +1,6 @@
 const QUEUE_NAMES = Object.freeze({
   SYSTEM: "system",
+  EMAIL: "email",
 });
 
 const DEFAULT_JOB_OPTIONS = Object.freeze({
@@ -13,6 +14,15 @@ const QUEUE_CONFIG = Object.freeze({
   [QUEUE_NAMES.SYSTEM]: {
     concurrency: 1,
     defaultJobOptions: { attempts: 1 },
+  },
+  [QUEUE_NAMES.EMAIL]: {
+    concurrency: 5,
+    defaultJobOptions: {
+      attempts: 5,
+      backoff: { type: "exponential", delay: 10000 },
+      removeOnComplete: true,
+      removeOnFail: { age: 24 * 3600 },
+    },
   },
 });
 

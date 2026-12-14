@@ -4,6 +4,7 @@ process.env.SENTRY_DSN = "";
 process.env.REDIS_URL = "redis://127.0.0.1:6379";
 process.env.CORS_ORIGINS = "http://localhost:5173";
 
+process.env.EMAIL_TRANSPORT = "log";
 process.env.APP_ANDROID_MIN_VERSION = "1.2.0";
 process.env.APP_ANDROID_LATEST_VERSION = "1.5.0";
 process.env.APP_ANDROID_STORE_URL =

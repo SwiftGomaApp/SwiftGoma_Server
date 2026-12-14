@@ -6,6 +6,7 @@ const { QUEUE_NAMES, QUEUE_CONFIG } = require("../queues/definitions");
 
 const PROCESSORS = {
   [QUEUE_NAMES.SYSTEM]: require("./processors/system.processor"),
+  [QUEUE_NAMES.EMAIL]: require("./processors/email.processor"),
 };
 
 const workers = [];
