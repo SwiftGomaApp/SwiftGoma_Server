@@ -1,3 +1,4 @@
+const env = require("../../../../config/env");
 const { CLIENT_TYPES } = require("../../../../config/constants");
 const userPresenter = require("../../../users/views/presenters/user.presenter");
 const sessionCookies = require("./session.cookies");
@@ -8,6 +9,9 @@ function present(result, clientType) {
     session: {
       id: result.sessionId,
       accessTokenExpiresAt: result.accessTokenExpiresAt.toISOString(),
+      // Relative lifetime: clients schedule the refresh from it, so a device
+      // with a wrong clock still refreshes on time
+      accessTokenExpiresIn: env.auth.accessTokenTtlSeconds,
       refreshTokenExpiresAt: result.refreshTokenExpiresAt.toISOString(),
     },
   };
