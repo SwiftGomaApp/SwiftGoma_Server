@@ -5,9 +5,7 @@ let transporter = null;
 
 function createTransporter() {
   if (env.email.transport === "log") {
-    return nodemailer.createTestAccount({
-      jsonTransport: true,
-    });
+    return nodemailer.createTransport({ jsonTransport: true });
   }
 
   if (env.email.transport !== "smtp") {
