@@ -38,19 +38,30 @@ jobs:
           command_timeout: 15m
           script: |
             set -eu
-            APP_NAME="swiftgoma-server"
+            API_APP="swiftgoma-server"
+            WORKER_APP="swiftgoma-worker"
             HEALTH_URL="http://127.0.0.1:3000/api/health"
             cd "${{ secrets.VPS_APP_DIR }}"
 
+            # API answers with Redis + PostgreSQL up AND a fresh worker heartbeat
             health_check() {
-              for i in $(seq 1 15); do
-                if curl -fsS "$HEALTH_URL"; then
-                  echo ""
+              for i in $(seq 1 20); do
+                body=$(curl -fsS "$HEALTH_URL" 2>/dev/null) || body=""
+                if [ -n "$body" ] \
+                  && echo "$body" | grep -q '"database":"up"' \
+                  && echo "$body" | grep -q '"redis":"up"' \
+                  && echo "$body" | grep -q '"worker":"up"'; then
+                  echo "$body"
                   return 0
                 fi
                 sleep 2
               done
               return 1
+            }
+
+            show_logs() {
+              pm2 logs "$API_APP" --lines 40 --nostream || true
+              pm2 logs "$WORKER_APP" --lines 40 --nostream || true
             }
 
             echo "==> Pre-flight checks"
@@ -63,8 +74,11 @@ jobs:
             echo "Node $(node -v)"
             systemctl is-active --quiet redis-server || { echo "Redis service is not running"; exit 1; }
             echo "Redis service: active"
+            systemctl is-active --quiet postgresql || { echo "PostgreSQL service is not running"; exit 1; }
+            echo "PostgreSQL service: active"
             [ -f .env ] || { echo ".env is missing in the app directory"; exit 1; }
-            echo ".env: present"
+            grep -q '^DATABASE_URL=.\+' .env || { echo "DATABASE_URL is missing in .env"; exit 1; }
+            echo ".env: present (with DATABASE_URL)"
 
             PREVIOUS_COMMIT=$(git rev-parse HEAD)
             echo "==> Current commit: $PREVIOUS_COMMIT"
@@ -75,13 +89,23 @@ jobs:
             NEW_COMMIT=$(git rev-parse HEAD)
             echo "==> New commit: $NEW_COMMIT"
 
-            echo "==> Installing production dependencies"
+            echo "==> Installing production dependencies (runs prisma generate)"
             npm ci --omit=dev
 
-            echo "==> Reloading app with PM2"
+            echo "==> Applying database migrations"
+            # Not undone on rollback: migrations must stay compatible with the previous release
+            if ! npx prisma migrate deploy; then
+              echo "!! Migrations failed, restoring $PREVIOUS_COMMIT (apps were not reloaded)"
+              git reset --hard "$PREVIOUS_COMMIT"
+              npm ci --omit=dev
+              exit 1
+            fi
+
+            echo "==> Reloading API + worker with PM2"
+            # Starts apps that don't exist yet (first deploy of the worker), reloads the others
             pm2 reload ecosystem.config.js --env production
 
-            echo "==> Health check"
+            echo "==> Health check (API + database + Redis + worker)"
             if health_check; then
               pm2 save
               echo "Deploy OK: $PREVIOUS_COMMIT -> $NEW_COMMIT"
@@ -89,7 +113,7 @@ jobs:
             fi
 
             echo "!! Health check failed, rolling back to $PREVIOUS_COMMIT"
-            pm2 logs "$APP_NAME" --lines 50 --nostream || true
+            show_logs
 
             git reset --hard "$PREVIOUS_COMMIT"
             npm ci --omit=dev
@@ -100,7 +124,7 @@ jobs:
               echo "Rollback OK: running $PREVIOUS_COMMIT again"
             else
               echo "!! Rollback health check failed too: check the server manually"
-              pm2 logs "$APP_NAME" --lines 50 --nostream || true
+              show_logs
             fi
             exit 1 # the deploy failed either way
 
@@ -111,5 +135,7 @@ jobs:
             echo "### Production deploy"
             echo "- Commit: \`${{ github.sha }}\`"
             echo "- Triggered by: ${{ github.actor }} (${{ github.event_name }})"
+            echo "- Apps: swiftgoma-server, swiftgoma-worker"
+            echo "- Database: PostgreSQL (prisma migrate deploy)"
             echo "- Result: ${{ job.status }}"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -12,10 +12,21 @@ const BODY_PARSER_ERRORS = {
   "request.size.invalid": "BAD_REQUEST",
 };
 
+const PRISMA_ERRORS = {
+  P2002: "CONFLICT",
+  P2025: "NOT_FOUND",
+};
+
 function toAppError(err) {
   if (err instanceof AppError) return err;
   if (err && BODY_PARSER_ERRORS[err.type]) {
     return createError(BODY_PARSER_ERRORS[err.type], { cause: err });
+  }
+  if (
+    err?.name === "PrismaClientKnownRequestError" &&
+    PRISMA_ERRORS[err.code]
+  ) {
+    return createError(PRISMA_ERRORS[err.code], { cause: err });
   }
   return createError("INTERNAL_ERROR", { cause: err });
 }
