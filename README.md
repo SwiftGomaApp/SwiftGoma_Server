@@ -2,7 +2,7 @@
 
 Backend API for **SwiftGoma**, an online marketplace with local delivery. It connects **sellers**, **buyers** and **delivery riders**, starting in Goma (DRC) and designed to expand to other cities.
 
-> Status: **v0.1 — documentation phase.** The codebase is being rewritten from scratch. The functional spec ("SwiftGoma – Documentation du projet") is the shared reference for the team.
+> Status: **v0.1 — foundation in place** (Express API, worker, PostgreSQL, Redis, queues, tests, CI/CD). Feature modules are being built, starting with authentication. The functional spec ("SwiftGoma – Documentation du projet") is the shared reference for the team; this README records the decisions that differ from it.
 
 ---
 
@@ -26,6 +26,7 @@ Backend API for **SwiftGoma**, an online marketplace with local delivery. It con
   - [Payments, wallets & withdrawals](#payments-wallets--withdrawals)
 - [Data model overview](#data-model-overview)
 - [Security & privacy rules](#security--privacy-rules)
+- [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
 - [Open questions](#open-questions)
 
@@ -33,12 +34,12 @@ Backend API for **SwiftGoma**, an online marketplace with local delivery. It con
 
 ## Overview
 
-| | |
-|---|---|
-| **Project** | SwiftGoma |
-| **Type** | Marketplace with delivery |
-| **Sell** | Sellers open a shop, publish products (photos, price, stock), receive and prepare orders, get paid |
-| **Buy** | Buyers browse the catalogue, add to cart, choose a delivery address, pay, and track the order until it arrives |
+|             |                                                                                                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Project** | SwiftGoma                                                                                                                                                                   |
+| **Type**    | Marketplace with delivery                                                                                                                                                   |
+| **Sell**    | Sellers open a shop, publish products (photos, price, stock), receive and prepare orders, get paid                                                                          |
+| **Buy**     | Buyers browse the catalogue, add to cart, choose a delivery address, pay, and track the order until it arrives                                                              |
 | **Deliver** | Riders take delivery jobs, pick up the parcel at the shop, hand it to the buyer and confirm delivery with a confirmation code. A shop can instead offer **in-store pickup** |
 
 ## Local context
@@ -49,26 +50,30 @@ Backend API for **SwiftGoma**, an online marketplace with local delivery. It con
 - Mostly **Android** phones.
 - Informal addresses: a **map pin + landmark description** is required.
 - Supported currencies: **USD** and **CDF**.
+- Three client apps: **buyer app**, **seller app**, **rider app** (Android / iOS), plus the web versions.
 
 ## Roles
 
-Each account has **exactly one role**, which never changes. One phone number = one account.
+Each account has **exactly one role**, which never changes. **One email address = one account.**
+The role comes from the app used to sign up: the buyer app creates buyers, the seller app creates sellers, and riders sign up only through a seller's invite in the rider app.
 
-| Role | Who | Main goals |
-|---|---|---|
-| **Buyer** | Anyone who orders products | Find items, pay safely, be delivered on time, get help |
-| **Seller** | Shop owner / individual trader | Publish products, manage stock & orders, get paid |
-| **Rider** | Person doing deliveries | Accept jobs, earn per delivery, navigate pickup & drop-off |
-| **Administrator** | Platform operations team | Approve sellers & riders, manage categories, fees, payments, stats, moderation |
-| **Support** | Customer service team | Tickets, disputes, refunds (up to a limit), user assistance. **No** access to platform config |
+| Role              | Who                            | Main goals                                                                                    |
+| ----------------- | ------------------------------ | --------------------------------------------------------------------------------------------- |
+| **Buyer**         | Anyone who orders products     | Find items, pay safely, be delivered on time, get help                                        |
+| **Seller**        | Shop owner / individual trader | Publish products, manage stock & orders, get paid                                             |
+| **Rider**         | Person doing deliveries        | Accept jobs, earn per delivery, navigate pickup & drop-off                                    |
+| **Administrator** | Platform operations team       | Approve sellers & riders, manage categories, fees, payments, stats, moderation                |
+| **Support**       | Customer service team          | Tickets, disputes, refunds (up to a limit), user assistance. **No** access to platform config |
 
-- Only buyers can buy. A seller or rider who wants to buy must use another phone number.
+- Only buyers can buy. A seller or rider who wants to buy must use another email address.
 - Admin and Support accounts are created **internally only**.
 - A rider belongs to **one** seller; a seller can have many riders. If a seller is suspended, their riders are suspended too.
+- Phone numbers are **not collected for now**.
 
 ## Order lifecycle
 
 **Delivery:**
+
 1. Order placed & paid
 2. Accepted by seller (15 min to accept, otherwise automatic refund)
 3. Ready for pickup
@@ -87,82 +92,87 @@ Each account has **exactly one role**, which never changes. One phone number = o
 
 ### Account creation
 
-| Role | Created by | Data | After creation |
-|---|---|---|---|
-| Buyer | Self | Full name, phone, date of birth | Logged in directly |
-| Seller | Self (same sign-up as buyer) | Same + KYC afterwards | Logged in; must pass KYC before creating a shop |
-| Rider | Self, via a seller's **invite link** | Name, phone, DOB, photo | Inactive until validation completes |
-| Support | An administrator | Name, phone, employee ID | SMS invite (valid 7 days); passkey or TOTP required at first login |
-| Administrator | **Server-side script only** (no public API) | Name, phone | Passkey or TOTP required; every script run is logged |
+| Role          | Created by                                                 | Data                            | After creation                                                          |
+| ------------- | ---------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------- |
+| Buyer         | Self (buyer app): email or Google / Apple                  | Full name, email, date of birth | Active once the email is verified                                       |
+| Seller        | Self (seller app): email or Google / Apple                 | Same + KYC afterwards           | Active once the email is verified; must pass KYC before creating a shop |
+| Rider         | Self, via a seller's **invite link / QR code** (rider app) | Name, email, DOB, photo         | Inactive until validation completes                                     |
+| Support       | An administrator                                           | Name, email, employee ID        | Email invite (valid 7 days); passkey or TOTP required at first login    |
+| Administrator | **Server-side script only** (no public API)                | Name, email                     | Passkey or TOTP required; every script run is logged                    |
 
 **Sign-up rules**
+
 - **18+ only.** No account is created below 18.
-- Phone must be unique and is verified by an SMS code.
-- Accepted ToS and privacy-policy **version + date** are stored.
-- SMS sending is rate-limited; after the limit, sending is blocked for 1 hour.
+- Email must be unique and is **verified by a one-time code** before the account becomes active.
+- **Google / Apple can create an account** (buyer and seller apps). They are stored by the provider's unique ID (never by email). Missing data (name, date of birth, terms) is asked in a "complete your profile" step; the account stays pending until it is done.
+- If a Google / Apple email matches an existing account, it is **never linked automatically**: the user logs in with an existing method, then links the provider from the profile.
+- Google / Apple can also be **linked later** to an account created with email, and unlinked (never the last login method).
+- Accepted ToS and privacy-policy **version + date + app** (buyer, seller, rider) are stored.
+- Email code sending is rate-limited; after the limit, sending is blocked for 1 hour.
 
 ### Authentication & sessions
 
 **Login methods**
 
-| Method | Identifier | Available to | 2FA |
-|---|---|---|---|
-| One-time code (SMS/email) | Phone, or verified email | All except Admin/Support | No |
-| Password | Phone or email | If set; not Admin/Support | Yes, if enabled |
-| Passkey (WebAuthn) | None (discoverable) | All | No |
-| Google / Apple | Linked account | If linked; not Admin/Support | Yes, if enabled |
-| Phone + TOTP | Phone | **Admin/Support only** | TOTP is the 2nd factor |
+| Method                             | Identifier          | Available to                 | 2FA                                         |
+| ---------------------------------- | ------------------- | ---------------------------- | ------------------------------------------- |
+| One-time code (email)              | Verified email      | All except Admin/Support     | Yes, if enabled (never email as 2nd factor) |
+| Password                           | Email               | If set; not Admin/Support    | Yes, if enabled                             |
+| Passkey (WebAuthn)                 | None (discoverable) | All                          | No                                          |
+| Google / Apple                     | Linked account      | If linked; not Admin/Support | Yes, if enabled                             |
+| Email + password + TOTP or passkey | Email               | **Admin/Support only**       | TOTP / passkey is required                  |
 
 - Passkeys are bound to `https://swiftgoma.com`; the Android and iOS apps are associated with that domain.
-- Google/Apple **cannot create accounts**; they are linked from the profile and stored by the provider's unique ID (never by email).
 - Responses never reveal whether an account exists.
 
-**2FA:** optional for users, mandatory for Admin/Support. Methods are tried in this order: device notification (2-digit number match, 60 s expiry) → TOTP → SMS → recovery code. Users get 10 single-use recovery codes, stored **hashed** only.
+**2FA:** optional for users, mandatory for Admin/Support. Methods are tried in this order: **device approval** (push to a trusted device, 2-digit number match, 60 s expiry) → **TOTP** → **email code** → **recovery code**. The email code is **not** offered as a 2nd factor after an email-code login. Users get 10 single-use recovery codes, stored **hashed** only.
 
 **Tokens & cookies**
 
-| Item | Value |
-|---|---|
-| Web | HttpOnly, Secure, SameSite cookies + CSRF protection |
-| Mobile | Bearer token in `Authorization` header, kept in secure device storage |
-| Access token | `swg-access-token`, **15 minutes** |
+| Item          | Value                                                                                        |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| Web           | HttpOnly, Secure, SameSite cookies + CSRF protection                                         |
+| Mobile        | Bearer token in `Authorization` header, kept in secure device storage                        |
+| Access token  | `swg-access-token`, **15 minutes**                                                           |
 | Refresh token | `swg-refresh-token`, **30 days**; on the web the cookie is only sent to the refresh endpoint |
 
 - The client sends its type (web / mobile) in a header; the server answers with cookies or tokens.
 - **Refresh token rotation:** reusing an old refresh token revokes the whole session.
+- **Sessions & devices:** users see every device where they are logged in (name, platform, last activity) and can sign out one device or **all other devices**.
 - Max **5 devices**: the 6th login signs out the least recently used device.
 - All sessions are revoked on password change, account suspension or 2FA reset.
-- New-device login triggers an alert (email, or SMS if no email).
+- New-device login triggers an **email** alert with a "Ce n'était pas moi" link.
 
 **Brute-force protection:** after 5 failures (per account and per device) → 15 min lockout, doubling each time up to 24 h.
 
-**Account state at login:** the server returns the state (and what is pending, or the reason) so the UI can adapt: *active* → normal app; *pending* → "En attente" screen; *suspended/banned* → "Bloqué" screen. Deleted < 30 days → the client offers recovery.
+**Account state at login:** the server returns the state (and what is pending, or the reason) so the UI can adapt: _active_ → normal app; _pending_ (email not verified, profile incomplete, awaiting validation) → "En attente" screen; _suspended/banned_ → "Bloqué" screen. Deleted < 30 days → the client offers recovery.
 
 ### Account self-management
 
-- **Recent authentication** (< 10 min) is required for sensitive actions: phone, email, password, 2FA, passkeys, Google/Apple, recovery codes, data export, deletion.
+- **Recent authentication** (< 10 min) is required for sensitive actions: email, password, 2FA, passkeys, Google/Apple, recovery codes, data export, deletion.
 - Name/photo can be changed **once every 6 months**. The name is locked once seller/rider KYC is approved. Date of birth cannot be changed.
-- Password: 8–64 chars, no composition rules; reject common, breached, or equal-to-phone passwords.
+- Changing the email requires verifying the new address with a code; the old address gets an alert.
+- Password: 8–64 chars, no composition rules; reject common, breached, or equal-to-email passwords.
 - Up to **10 addresses**. Addresses used by an ongoing order can't be edited or deleted; each order keeps a **snapshot** of the address.
 - You can never remove your **last login method**.
-- **Deletion:** soft delete with a 30-day grace period (phone stays reserved, recovery possible by code). After that, PII is erased; order and payment records are kept anonymised. Deletion is blocked if there is an ongoing order, an unpaid balance, or (for a seller) active riders.
+- **Deletion (soft delete):** 30-day grace period (email stays reserved, the account can be recovered with an email code). After that, PII is erased; order and payment records are kept anonymised. Deletion is blocked if there is an ongoing order, an unpaid balance, or (for a seller) active riders.
 - **Data export:** one request at a time, at most once every 30 days; the download link is valid for 7 days.
 
 ### Account recovery
 
-| Situation | Solution |
-|---|---|
-| Forgot password | Code via SMS/email, then new password; all sessions revoked |
-| One method lost | Use another method or a recovery code |
+| Situation       | Solution                                                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Forgot password | Code via email, then new password; all sessions revoked                                                                    |
+| One method lost | Use another method or a recovery code                                                                                      |
 | Everything lost | Recovery request with ID + selfie check by Support, admin approval, **48 h delay** with a "Ce n'était pas moi" cancel link |
-| Hacked account | "Ce n'était pas moi" link (valid 7 days) locks the account immediately and reverts changes from the last 7 days |
-| Admin/Support | Reset by another admin (in person / video), or by the server script with 2 people present |
+| Hacked account  | "Ce n'était pas moi" link (valid 7 days) locks the account immediately and reverts changes from the last 7 days            |
+| Admin/Support   | Reset by another admin (in person / video), or by the server script with 2 people present                                  |
 
-Limits: one open request per account; expires after 7 days; 2 requests/day per number, 3 per device. Seller/rider payouts are frozen during the 48 h delay.
+Limits: one open request per account; expires after 7 days; 2 requests/day per email, 3 per device. Seller/rider payouts are frozen during the 48 h delay.
 
 ### Seller onboarding (KYC + shop)
 
-**Phase 1 — KYC:** business type, ID document (front/back), liveness selfie, home address + recent utility bill, mobile-money payout account (SMS-verified), optional company docs (RCCM, Id. Nat., NIF), seller terms, call slot.
+**Phase 1 — KYC:** business type, ID document (front/back), liveness selfie, home address + recent utility bill, mobile-money payout account (verification method to confirm, see open questions), optional company docs (RCCM, Id. Nat., NIF), seller terms, call slot.
 
 - Accepted IDs: voter card (CENI), passport, driver's licence, national ID (ONIP), refugee card, loss certificate (valid 6 months). **Documents issued by the AFC/M23 administration are rejected.**
 - Flow: submit (locked during review) → Support reviews each item separately → **verification call** (3 attempts over 48 h) → admin approves → name locked.
@@ -176,12 +186,12 @@ Changing the payout account blocks payouts for 48 h. Changing ID or business doc
 
 ### Rider onboarding & contracts
 
-1. A seller with an active, delivery-enabled shop creates an **invite link** (one rider per link, valid 7 days, max 10 open links).
-2. The rider signs up (name, phone, DOB, photo, SMS verification).
+1. A seller with an active, delivery-enabled shop creates an **invite** (link or QR code shown in the shop; one rider per invite, valid 7 days, max 10 open invites).
+2. The rider signs up in the rider app through the invite (name, email + code verification, DOB 18+, photo, rider terms). Status: _pending seller confirmation_.
 3. The seller confirms the rider (if they refuse, the account is closed).
-4. Rider KYC (same checks as sellers + vehicle type: motorbike / bicycle / car / on foot; plate, registration card, insurance, licence as applicable) → Support call → admin approval.
+4. Rider KYC, saved step by step (same checks as sellers + vehicle type: motorbike / bicycle / car / on foot; plate, registration card, insurance, licence as applicable) → Support review (can send items back "À corriger") → verification call → admin approval.
 5. **Seller–rider contract:** admin-managed versioned template, signed on paper, scanned and uploaded; amount per delivery and payout frequency entered in a form → Support review → admin approval.
-6. The rider becomes **active**.
+6. The rider becomes **active**. The rider app shows each step and what is pending.
 
 An ID, mobile-money number and plate are unique per rider. Changing vehicle requires re-review, and the rider can't deliver meanwhile.
 
@@ -211,16 +221,16 @@ An ID, mobile-money number and plate are unique per rider. Changing vehicle requ
 
 ### Shop advertising & follows
 
-| Option | Effect | Pricing | Duration |
-|---|---|---|---|
-| Sponsored product | Top of search/category, "Sponsorisé" label | Fixed, per day per product | 1–30 days |
-| Featured shop | Home page carousel | Fixed, per week | 1–4 weeks |
-| Highlighted promo | Shown in "Promos du jour" | Fixed, per day | Promo length |
-| Notification campaign | Push/SMS to followers & past buyers | Per message | One-off |
-| Boutique Pro | Detailed stats, more products, discounts | Monthly | Renewable |
+| Option                | Effect                                     | Pricing                    | Duration     |
+| --------------------- | ------------------------------------------ | -------------------------- | ------------ |
+| Sponsored product     | Top of search/category, "Sponsorisé" label | Fixed, per day per product | 1–30 days    |
+| Featured shop         | Home page carousel                         | Fixed, per week            | 1–4 weeks    |
+| Highlighted promo     | Shown in "Promos du jour"                  | Fixed, per day             | Promo length |
+| Notification campaign | Push/email to followers & past buyers      | Per message                | One-off      |
+| Boutique Pro          | Detailed stats, more products, discounts   | Monthly                    | Renewable    |
 
 - Paid upfront (mobile money or sales balance); an invoice appears in the seller dashboard.
-- At most 2 sponsored items in the top 10 results (rotated). Marketing messages respect opt-in and frequency caps (1 per shop/week, 3 total/week). SMS ≤ 160 chars, reviewed by Support.
+- At most 2 sponsored items in the top 10 results (rotated). Marketing messages respect opt-in and frequency caps (1 per shop/week, 3 total/week) and are reviewed by Support.
 - Buyers can **follow** shops. Sellers see follower counts, never the list.
 - The "Vérifié" badge comes only from KYC and is never sold.
 
@@ -228,7 +238,7 @@ An ID, mobile-money number and plate are unique per rider. Changing vehicle requ
 
 - Provider: **MbiyoPay** (mobile money). No blockchain in v1.
 - Each shop prices in **one currency** (USD or CDF); the buyer pays in that currency, with no payment conversion.
-- **Wallets** for each seller, rider and SwiftGoma, with one balance per currency, split into *pending* and *available*.
+- **Wallets** for each seller, rider and SwiftGoma, with one balance per currency, split into _pending_ and _available_.
 - Escrow until the QR scan at delivery, then **24 h pending** before funds become available (held longer during a dispute). Buyers can report a problem for 7 days.
 - **Ledger:** every movement is recorded against its order. Entries are **immutable** (errors are fixed with a reversal entry). **Daily reconciliation** against the provider.
 - **Commission** (on the product total after discount, excluding delivery): < $20 → **12 %**, $20–$100 → **8 %**, > $100 → **6 %**. Per-shop override is admin-only. Changes require 30 days' notice. Riders keep 100 % of delivery fees.
@@ -237,13 +247,13 @@ An ID, mobile-money number and plate are unique per rider. Changing vehicle requ
 - **Automatic payouts:** a daily job; idempotent (a payout never goes out twice); suspended after 3 consecutive failures.
 - Default limits (configurable):
 
-| | Seller | Rider | SwiftGoma |
-|---|---|---|---|
-| Min per withdrawal | $2 | $1 | $5 |
-| Max per withdrawal | $500 | $100 | $2 500 |
-| Max per day | $1 000 | $200 | $5 000 |
-| Withdrawals/day | 3 | 3 | 5 |
-| New account (< 30 days) daily cap | $200 | $50 | — |
+|                                   | Seller | Rider | SwiftGoma |
+| --------------------------------- | ------ | ----- | --------- |
+| Min per withdrawal                | $2     | $1    | $5        |
+| Max per withdrawal                | $500   | $100  | $2 500    |
+| Max per day                       | $1 000 | $200  | $5 000    |
+| Withdrawals/day                   | 3      | 3     | 5         |
+| New account (< 30 days) daily cap | $200   | $50   | —         |
 
 - SwiftGoma withdrawals: admin only, with a second admin's approval above a threshold.
 - **The server computes all amounts itself and never trusts the client.** Payments are confirmed only after verification with the provider. Provider keys stay on the server.
@@ -252,67 +262,96 @@ An ID, mobile-money number and plate are unique per rider. Changing vehicle requ
 
 ## Data model overview
 
-Main entities described in the spec:
+Main entities:
 
-- **Accounts:** `users` (UUID, phone, email, DOB, avatar, status, soft-delete timestamps), `roles` (status, approver, reason)
-- **Auth:** `passkeys`, `totp_secrets` (encrypted), `recovery_codes` (hashed), `sms_codes` (hashed, temporary), `passkey_challenges` (temporary), `sessions` (hashed refresh token), `security_events`
+- **Accounts:** `users` (UUID, name, email, email_verified_at, DOB, avatar, role, status, soft-delete timestamps), `oauth_accounts` (provider, provider user ID, linked at), `consents` (document, version, app, accepted at)
+- **Auth:** `passwords` (argon2 hash), `passkeys`, `passkey_challenges` (temporary), `totp_secrets` (encrypted), `recovery_codes` (hashed), `email_codes` (hashed, temporary), `sessions` (hashed refresh token), `devices` (name, platform, push token, last seen), `device_approvals` (temporary), `security_events`
 - **Profiles:** buyer, seller (shop, KYC docs, payout account, commission override), rider (KYC, vehicle, emergency contact, linked seller, availability), admin/support (employee ID, permission level, refund cap)
 - **Location:** `addresses` (label, pin, landmark, neighbourhood, commune, city, contact), `rider_locations` (only while on duty, **30-day retention**)
-- **Other:** `payment_accounts`, `devices`, `notification_preferences`, `consents`, `verification_documents`, `verification_calls`, `data_requests`, `recovery_requests`, `rider_invite_links`, `seller_rider_contracts`, `shop_follows`, `audit_log`
+- **Other:** `payment_accounts`, `notification_preferences`, `verification_documents`, `verification_calls`, `data_requests`, `recovery_requests`, `rider_invites`, `seller_rider_contracts`, `shop_follows`, `audit_log`
 - **Catalogue:** `categories`, `category_proposals`, `products`, `product_options`, `product_variants`, `product_photos`, `exchange_rates`
 - **Money:** `wallets`, `ledger_entries`, `withdrawals`, `payout_settings`, `ad_campaigns`, `platform_config` (with history)
 
 ## Security & privacy rules
 
 - **Encrypted + restricted access (every access logged):** ID documents, selfies, driver's licences, TOTP secrets.
-- **Never stored:** card numbers, mobile-money PINs, SMS codes or recovery codes in clear text (hashes only).
-- **Short retention:** rider locations, SMS codes, passkey challenges, expired sessions.
-- Phone numbers are masked between riders and sellers where possible.
-- Every Admin/Support action goes to the **audit log** (actor, action, target, before/after, IP, date).
+- **Never stored in clear text:** passwords (argon2 hashes), email codes, recovery codes, refresh tokens (hashes only). Card numbers and mobile-money PINs are never stored.
+- **Short retention:** rider locations, email codes, passkey challenges, device approvals, expired sessions.
+- Contact details are masked between riders and sellers where possible.
+- Every Admin/Support action goes to the **audit log** (actor, action, target, before/after, IP, date). Login and security changes go to `security_events`.
 - Users can request **export** or **deletion** of their data.
 
 ---
 
+## Tech stack
+
+| Part                         | Choice                                                    |
+| ---------------------------- | --------------------------------------------------------- |
+| Runtime                      | Node.js ≥ 24.10, JavaScript (CommonJS)                    |
+| HTTP                         | Express 5                                                 |
+| Architecture                 | Feature modules (`src/modules/<module>`) with MVVM inside |
+| Database                     | PostgreSQL + Prisma ORM 7 (`@prisma/adapter-pg`)          |
+| Cache, rate limiting, queues | Redis + BullMQ (separate `worker.js` process)             |
+| Email                        | Nodemailer + Hostinger SMTP (sent by the worker)          |
+| Validation                   | zod (French messages)                                     |
+| Logs & errors                | pino + Sentry                                             |
+| Tests                        | Vitest                                                    |
+| Deploy                       | GitHub Actions → Hostinger VPS (PM2), no Docker           |
+
 ## Getting started
 
-> The spec does not define the tech stack yet. Fill in once decided.
+Requirements: Node.js ≥ 24.10, PostgreSQL, Redis.
 
 ```bash
 # Clone
-git clone <repo-url>
+git clone https://github.com/SwiftGomaApp/SwiftGoma_Server.git
 cd SwiftGoma_Server
 
-# Install dependencies
-# TBD
+# Install dependencies (also generates the Prisma client)
+npm install
 
 # Configure environment
-cp .env.example .env   # TBD
+cp .env.example .env   # then fill in the values
 
-# Run migrations / seed starter categories
-# TBD
+# Apply database migrations
+npm run db:deploy      # development: npm run db:migrate
 
-# Start the server
-# TBD
+# Start the API and the worker (two terminals)
+npm run dev
+npm run worker:dev
+
+# Tests
+npm test
 ```
+
+Health check: `GET http://localhost:3000/api/health`.
 
 ### Creating the first administrator
 
 Admin accounts can only be created by the server-side script (there is no public API):
 
 ```bash
-# TBD: e.g. <run-script> create-admin --name "..." --phone "+243..."
+# TBD: e.g. npm run admin:create -- --name "..." --email "..."
 ```
 
-### Environment variables (to define)
+### Environment variables
 
-| Variable | Purpose |
-|---|---|
-| `DATABASE_URL` | Database connection |
-| `MBIYOPAY_*` | Payment provider credentials (server-only) |
-| `SMS_PROVIDER_*` | SMS gateway |
-| `WEBAUTHN_RP_ID` | `swiftgoma.com` |
-| `GOOGLE_CLIENT_ID` / `APPLE_*` | Social login linking |
-| `FILE_STORAGE_*` | Encrypted document & photo storage |
+See `.env.example` for the full list.
+
+| Variable                               | Purpose                                    |
+| -------------------------------------- | ------------------------------------------ |
+| `DATABASE_URL` / `DATABASE_DIRECT_URL` | PostgreSQL (app / migrations)              |
+| `REDIS_URL`                            | Redis (rate limiting, queues)              |
+| `CORS_ORIGINS`                         | Allowed web origins                        |
+| `SENTRY_DSN`                           | Error tracking                             |
+| `APP_ANDROID_*` / `APP_IOS_*`          | Mobile app update policy                   |
+| `SMTP_*` / `MAIL_FROM`                 | Hostinger SMTP (emails)                    |
+| `JWT_*`                                | Access token signing                       |
+| `WEBAUTHN_RP_ID`                       | `swiftgoma.com`                            |
+| `GOOGLE_CLIENT_ID` / `APPLE_*`         | Google / Apple sign-in                     |
+| `FCM_*`                                | Push notifications (device approval)       |
+| `MBIYOPAY_*`                           | Payment provider credentials (server-only) |
+| `FILE_STORAGE_*`                       | Encrypted document & photo storage         |
 
 ---
 
@@ -321,17 +360,20 @@ Admin accounts can only be created by the server-side script (there is no public
 Tracked in the spec under "Points à confirmer":
 
 - Compliance with Congolese personal-data law (to validate with a local adviser); DRC regulation on holding user funds.
+- **No phone numbers for now:** how are seller/rider mobile-money payout numbers verified (MbiyoPay test payment?), and are phone numbers added later (e.g. for riders and delivery contact)?
 - Utility bill rules (third-party name? accepted types? max age?).
 - Recording of verification calls (consent and retention period); Support calling hours.
 - Can a delivery shop also offer in-store pickup? Pickup deadline (proposed: 3 days, then cancel and refund).
 - Per-order messaging (separate feature).
 - Rider pay: distance formula or fixed contract amount? Default payout frequency?
 - Are bicycles and on-foot riders accepted for the MVP?
+- Can a rider leave a seller and join another one (new invite + new contract)?
 - Exact MbiyoPay fees (3.5 % announced), limits, refund method, recurring debits.
-- Ad option prices, slot counts, Boutique Pro content, SMS cost.
+- Ad option prices, slot counts, Boutique Pro content.
 - Stock reservation during payment; product weight/dimensions; out-of-stock visibility; product videos; reviews and ratings.
 - **Inconsistencies in the spec:**
   - Currency: "prices are entered in CDF" (Exchange rate section) vs "each shop chooses USD or CDF" (Payments section).
   - Delivery confirmation: "confirmation code" vs "QR scan".
   - Mobile-money operators: M-Pesa / Airtel / Orange in early sections vs Vodacom / Airtel / Orange / Africell in Payments.
   - Provider name: "MbiyoPay" vs "MbioPay".
+  - Account identity: the spec uses the phone number; **this README uses email** (decision of the project owner).
