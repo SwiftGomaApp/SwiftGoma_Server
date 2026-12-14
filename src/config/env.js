@@ -80,6 +80,7 @@ const env = {
     privacyUrl:
       process.env.BRAND_PRIVACY_URL || "https://swiftgoma.com/legal/privacy",
     helpUrl: process.env.BRAND_HELP_URL || "https://swiftgoma.com/help",
+    notMeUrl: toOptional(process.env.AUTH_NOT_ME_URL),
   },
 
   auth: {

@@ -9,6 +9,8 @@ const userViewModel = require("../../users/viewmodels/user.viewmodel");
 const sessionViewModel = require("../../sessions/viewmodels/session.viewmodel");
 const securityEventViewModel = require("../../security/viewmodels/securityEvent.viewmodel");
 const emailCodeViewModel = require("./emailCode.viewmodel");
+const loginAlertViewModel = require("./loginAlert.viewmodel");
+const actionTokenViewModel = require("../../security/viewmodels/actionToken.viewmodel");
 
 const { SECURITY_EVENTS } = securityEventViewModel;
 const { CODE_PURPOSES } = emailCodeViewModel;
@@ -239,7 +241,7 @@ async function verifyLoginCode({
 
   assertCanLogIn(user, app);
   await userViewModel.recordLogin(user.id);
-  return sessionViewModel.createSession({
+  const result = await sessionViewModel.createSession({
     user,
     device,
     app,
@@ -247,6 +249,42 @@ async function verifyLoginCode({
     authMethod: "email_code",
     context,
   });
+
+  if (result.isNewDevice) {
+    await loginAlertViewModel.sendNewDeviceAlert({
+      user,
+      device: result.device,
+      context,
+    });
+  }
+  return result;
+}
+
+async function reportNotMe({ token, context = {} }) {
+  const record = await actionTokenViewModel.consume({
+    token,
+    purpose: actionTokenViewModel.ACTION_TOKEN_PURPOSES.NOT_ME,
+  });
+  if (!record) throw createError("INVALID_ACTION_TOKEN");
+
+  const user = await userViewModel.getById(record.userId);
+  if (!user || user.deletedAt) throw createError("INVALID_ACTION_TOKEN");
+
+  await sessionViewModel.revokeAllSessions({
+    userId: user.id,
+    reason: sessionViewModel.REVOKE_REASONS.SECURITY_LOCK,
+    context,
+  });
+  const locked = await userViewModel.lockForSecurity(user);
+
+  await securityEventViewModel.record({
+    type: SECURITY_EVENTS.ACCOUNT_LOCKED,
+    userId: user.id,
+    deviceId: record.metadata?.deviceId ?? null,
+    context,
+    metadata: { source: "not_me" },
+  });
+  await loginAlertViewModel.sendAccountLockedNotice({ user: locked });
 }
 
 module.exports = {
@@ -257,4 +295,5 @@ module.exports = {
   verifyEmail,
   requestLoginCode,
   verifyLoginCode,
+  reportNotMe,
 };

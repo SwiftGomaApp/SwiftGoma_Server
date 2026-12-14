@@ -9,6 +9,7 @@ const securityEventViewModel = require("../../security/viewmodels/securityEvent.
 const { SECURITY_EVENTS } = securityEventViewModel;
 
 const MAX_DEVICES = 5;
+
 const REUSE_GRACE_MS = 10 * 1000;
 
 const REVOKE_REASONS = Object.freeze({
@@ -17,6 +18,10 @@ const REVOKE_REASONS = Object.freeze({
   DEVICE_LIMIT: "device_limit",
   TOKEN_REUSE: "token_reuse",
   ACCOUNT_INACTIVE: "account_inactive",
+  USER_REVOKED: "user_revoked",
+  SIGNED_OUT_OTHERS: "signed_out_others",
+  SIGNED_OUT_ALL: "signed_out_all",
+  SECURITY_LOCK: "security_lock",
 });
 
 function refreshExpiry() {
@@ -119,12 +124,13 @@ async function createSession({
     metadata: { authMethod },
   });
 
-  return issueTokens({
+  const tokens = await issueTokens({
     user,
     sessionId: session.id,
     refreshTokenExpiresAt: session.expiresAt,
     secret,
   });
+  return { ...tokens, device: savedDevice, isNewDevice: isNew };
 }
 
 async function refreshSession({ refreshToken, context = {} }) {
@@ -169,6 +175,8 @@ async function refreshSession({ refreshToken, context = {} }) {
   });
   if (count !== 1) throw createError("INVALID_REFRESH_TOKEN");
 
+  await deviceViewModel.touch(session.deviceId, context);
+
   return issueTokens({
     user,
     sessionId: session.id,
@@ -196,6 +204,7 @@ async function authenticateAccessToken(token) {
   return {
     userId: user.id,
     sessionId: session.id,
+    deviceId: session.deviceId,
     role: user.role,
     status: user.status,
     authenticatedAt: session.authenticatedAt,
@@ -217,6 +226,64 @@ async function revokeSession({
   });
 }
 
+function listSessions({ userId }) {
+  return sessionModel.findActiveByUser(userId);
+}
+
+async function revokeUserSession({
+  userId,
+  sessionId,
+  currentSessionId,
+  context = {},
+}) {
+  const session = await sessionModel.findById(sessionId);
+  if (!session || session.userId !== userId || session.revokedAt) {
+    throw createError("NOT_FOUND");
+  }
+
+  await sessionModel.revoke(sessionId, REVOKE_REASONS.USER_REVOKED);
+  await securityEventViewModel.record({
+    type: SECURITY_EVENTS.SESSION_REVOKED,
+    userId,
+    deviceId: session.deviceId,
+    context,
+    metadata: { sessionId },
+  });
+  return { current: sessionId === currentSessionId };
+}
+
+async function revokeOtherSessions({ userId, currentSessionId, context = {} }) {
+  const { count } = await sessionModel.revokeAllForUser(
+    userId,
+    REVOKE_REASONS.SIGNED_OUT_OTHERS,
+    {
+      exceptId: currentSessionId,
+    },
+  );
+  await securityEventViewModel.record({
+    type: SECURITY_EVENTS.OTHER_SESSIONS_REVOKED,
+    userId,
+    context,
+    metadata: { count },
+  });
+  return count;
+}
+
+async function revokeAllSessions({
+  userId,
+  reason = REVOKE_REASONS.SIGNED_OUT_ALL,
+  context = {},
+}) {
+  const { count } = await sessionModel.revokeAllForUser(userId, reason);
+  await securityEventViewModel.record({
+    type: SECURITY_EVENTS.ALL_SESSIONS_REVOKED,
+    userId,
+    context,
+    metadata: { count, reason },
+  });
+  return count;
+}
+
 module.exports = {
   MAX_DEVICES,
   REVOKE_REASONS,
@@ -224,4 +291,8 @@ module.exports = {
   refreshSession,
   authenticateAccessToken,
   revokeSession,
+  listSessions,
+  revokeUserSession,
+  revokeOtherSessions,
+  revokeAllSessions,
 };

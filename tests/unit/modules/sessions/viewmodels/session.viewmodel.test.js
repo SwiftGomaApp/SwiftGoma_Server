@@ -3,6 +3,7 @@ const tokenService = require("../../../../../src/modules/sessions/services/token
 const userViewModel = require("../../../../../src/modules/users/viewmodels/user.viewmodel");
 const securityEventViewModel = require("../../../../../src/modules/security/viewmodels/securityEvent.viewmodel");
 const sessionViewModel = require("../../../../../src/modules/sessions/viewmodels/session.viewmodel");
+const deviceViewModel = require("../../../../../src/modules/devices/viewmodels/device.viewmodel");
 
 const SESSION_ID = "0193a6f2-7c4e-7d21-9b1a-3f5e8c2d4a10";
 const user = { id: "u1", role: "buyer", status: "active", deletedAt: null };
@@ -22,6 +23,7 @@ function sessionRecord(secret, extra = {}) {
 
 beforeEach(() => {
   vi.spyOn(securityEventViewModel, "record").mockResolvedValue();
+  vi.spyOn(deviceViewModel, "touch").mockResolvedValue({ count: 1 });
 });
 
 describe("refreshSession", () => {
@@ -43,6 +45,9 @@ describe("refreshSession", () => {
     );
     expect(result.sessionId).toBe(SESSION_ID);
     expect(result.accessToken).toEqual(expect.any(String));
+
+    expect(result.accessToken).toEqual(expect.any(String));
+    expect(deviceViewModel.touch).toHaveBeenCalledWith("d1", {});
   });
 
   it("revokes the session when an old refresh token is reused", async () => {
@@ -136,5 +141,57 @@ describe("authenticateAccessToken", () => {
     await expect(
       sessionViewModel.authenticateAccessToken(token),
     ).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+  });
+});
+
+describe("session management", () => {
+  it("refuses to revoke another user's session", async () => {
+    vi.spyOn(sessionModel, "findById").mockResolvedValue({
+      id: "s2",
+      userId: "someone-else",
+      revokedAt: null,
+    });
+
+    await expect(
+      sessionViewModel.revokeUserSession({
+        userId: user.id,
+        sessionId: "s2",
+        currentSessionId: SESSION_ID,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("tells the route when the revoked session is the current one", async () => {
+    vi.spyOn(sessionModel, "findById").mockResolvedValue({
+      id: SESSION_ID,
+      userId: user.id,
+      deviceId: "d1",
+      revokedAt: null,
+    });
+    vi.spyOn(sessionModel, "revoke").mockResolvedValue({ count: 1 });
+
+    await expect(
+      sessionViewModel.revokeUserSession({
+        userId: user.id,
+        sessionId: SESSION_ID,
+        currentSessionId: SESSION_ID,
+      }),
+    ).resolves.toEqual({ current: true });
+  });
+
+  it("keeps the current session when signing out the others", async () => {
+    const revokeAll = vi
+      .spyOn(sessionModel, "revokeAllForUser")
+      .mockResolvedValue({ count: 2 });
+
+    await expect(
+      sessionViewModel.revokeOtherSessions({
+        userId: user.id,
+        currentSessionId: SESSION_ID,
+      }),
+    ).resolves.toBe(2);
+    expect(revokeAll).toHaveBeenCalledWith(user.id, "signed_out_others", {
+      exceptId: SESSION_ID,
+    });
   });
 });
