@@ -264,13 +264,8 @@ An ID, mobile-money number and plate are unique per rider. Changing vehicle requ
 
 Main entities:
 
-- **Accounts:** `users` (UUID, name, email, email_verified_at, DOB, avatar, role, status, soft-delete timestamps), `oauth_accounts` (provider, provider user ID, linked at), `consents` (document, version, app, accepted at)
-- **Auth:** `passwords` (argon2 hash), `passkeys`, `passkey_challenges` (temporary), `totp_secrets` (encrypted), `recovery_codes` (hashed), `email_codes` (hashed, temporary), `sessions` (hashed refresh token), `devices` (name, platform, push token, last seen), `device_approvals` (temporary), `security_events`
-- **Profiles:** buyer, seller (shop, KYC docs, payout account, commission override), rider (KYC, vehicle, emergency contact, linked seller, availability), admin/support (employee ID, permission level, refund cap)
-- **Location:** `addresses` (label, pin, landmark, neighbourhood, commune, city, contact), `rider_locations` (only while on duty, **30-day retention**)
-- **Other:** `payment_accounts`, `notification_preferences`, `verification_documents`, `verification_calls`, `data_requests`, `recovery_requests`, `rider_invites`, `seller_rider_contracts`, `shop_follows`, `audit_log`
-- **Catalogue:** `categories`, `category_proposals`, `products`, `product_options`, `product_variants`, `product_photos`, `exchange_rates`
-- **Money:** `wallets`, `ledger_entries`, `withdrawals`, `payout_settings`, `ad_campaigns`, `platform_config` (with history)
+- **Accounts:** `users` (UUID, name, email, email_verified_at, DOB, avatar, role, status, signup app, soft-delete timestamps), `oauth_accounts` (provider, provider user ID), `consents` (document, version, app, accepted at)
+- **Auth:** `passwords` (argon2 hash), `email_codes` (hashed, temporary), `passkeys`, `totp_secrets` (encrypted), `recovery_codes` (hashed), `device_approvals`, `devices` (push token, last seen), `sessions` (hashed refresh token), `action_tokens` ("Ce n'était pas moi" and invite links, hashed), `security_events`. Short-lived state (lockouts, rate limits, passkey challenges, pending 2FA logins) is kept in Redis.
 
 ## Security & privacy rules
 
