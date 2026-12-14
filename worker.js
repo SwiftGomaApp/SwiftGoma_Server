@@ -5,14 +5,29 @@ const { connectRedis, closeRedis } = require("./src/config/redis");
 const { closeQueueConnections } = require("./src/config/queue");
 const { registerSchedules, closeQueues } = require("./src/queues");
 const { startWorkers, closeWorkers } = require("./src/workers");
+const emailTransport = require("./src/services/email/email.transport");
 const systemViewModel = require("./src/viewmodels/system.viewmodel");
 
 let isShuttingDown = false;
+
+async function checkEmailTransport() {
+  try {
+    await emailTransport.verifyTransport();
+    logger.info({ transport: env.email.transport }, "Email transport ready");
+  } catch (err) {
+    logger.error(
+      { err },
+      "Email transport check failed (emails will fail until fixed)",
+    );
+    Sentry.captureException(err, { tags: { component: "email" } });
+  }
+}
 
 async function start() {
   Sentry.setTag("process", "worker");
 
   await connectRedis();
+  await checkEmailTransport();
 
   startWorkers();
   await registerSchedules();
@@ -27,6 +42,7 @@ async function closeDependencies() {
     ["queues", closeQueues],
     ["queue connections", closeQueueConnections],
     ["redis", closeRedis],
+    ["email transport", emailTransport.closeTransport],
   ];
   for (const [name, close] of steps) {
     try {

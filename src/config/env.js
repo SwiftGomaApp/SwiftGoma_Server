@@ -55,6 +55,33 @@ const env = {
     connectTimeoutMs: toNumber(process.env.DATABASE_CONNECT_TIMEOUT_MS, 5000),
   },
 
+  email: {
+    transport: process.env.EMAIL_TRANSPORT || (isProduction ? "smtp" : "log"),
+    smtp: {
+      host: process.env.SMTP_HOST || "smtp.hostinger.com",
+      port: toNumber(process.env.SMTP_PORT, 465),
+      user: process.env.SMTP_USER || "",
+      pass: process.env.SMTP_PASS || "",
+      maxConnections: toNumber(process.env.SMTP_MAX_CONNECTIONS, 3),
+    },
+    from: {
+      name: process.env.MAIL_FROM_NAME || "SwiftGoma",
+      address: process.env.MAIL_FROM_ADDRESS || "info@swiftgoma.com",
+    },
+    replyTo: toOptional(process.env.MAIL_REPLY_TO),
+  },
+  brand: {
+    name: "SwiftGoma",
+    websiteUrl: process.env.BRAND_WEBSITE_URL || "https://swiftgoma.com",
+    logoUrl:
+      process.env.BRAND_LOGO_URL || "https://cdn.swiftgoma.com/logo-icon.png",
+    termsUrl:
+      process.env.BRAND_TERMS_URL || "https://swiftgoma.com/legal/terms",
+    privacyUrl:
+      process.env.BRAND_PRIVACY_URL || "https://swiftgoma.com/legal/privacy",
+    helpUrl: process.env.BRAND_HELP_URL || "https://swiftgoma.com/help",
+  },
+
   mobileApps: {
     android: {
       minVersion: toOptional(process.env.APP_ANDROID_MIN_VERSION),

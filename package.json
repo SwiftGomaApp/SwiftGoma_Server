@@ -19,7 +19,9 @@
     "db:studio": "prisma studio",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "email:test": "node --env-file-if-exists=.env scripts/send-test-email.js",
+    "email:preview": "node --env-file-if-exists=.env scripts/preview-email.js"
   },
   "engines": {
     "node": ">=24.10.0"
@@ -35,6 +37,7 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "ioredis": "^6.1.1",
+    "nodemailer": "^10.6.7",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "prisma": "7.10.1",
