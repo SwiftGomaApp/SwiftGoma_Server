@@ -576,6 +576,83 @@
               }
             }
           ]
+        },
+        {
+          "name": "9. My sessions",
+          "protocolProfileBehavior": { "disableCookies": true },
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sessions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "sessions"]
+            }
+          }
+        },
+        {
+          "name": "10. Sign out other sessions",
+          "protocolProfileBehavior": { "disableCookies": true },
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sessions/revoke-others",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "sessions", "revoke-others"]
+            }
+          }
+        },
+        {
+          "name": "11. My devices",
+          "protocolProfileBehavior": { "disableCookies": true },
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/devices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "devices"]
+            }
+          }
+        },
+        {
+          "name": "12. Ce n'était pas moi",
+          "protocolProfileBehavior": { "disableCookies": true },
+          "request": {
+            "description": "Put the token from the alert email link (after #token=) in notMeToken. This LOCKS the test account: reactivate it in db:studio (status active, statusReason empty).",
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{notMeToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/not-me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "not-me"]
+            }
+          }
         }
       ]
     }

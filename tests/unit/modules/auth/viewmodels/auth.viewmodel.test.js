@@ -3,6 +3,8 @@ const sessionViewModel = require("../../../../../src/modules/sessions/viewmodels
 const securityEventViewModel = require("../../../../../src/modules/security/viewmodels/securityEvent.viewmodel");
 const emailCodeViewModel = require("../../../../../src/modules/auth/viewmodels/emailCode.viewmodel");
 const authViewModel = require("../../../../../src/modules/auth/viewmodels/auth.viewmodel");
+const loginAlertViewModel = require("../../../../../src/modules/auth/viewmodels/loginAlert.viewmodel");
+const actionTokenViewModel = require("../../../../../src/modules/security/viewmodels/actionToken.viewmodel");
 
 const adultBirthDate = "1995-06-15";
 const device = { id: "device-123456", name: "Pixel", platform: "android" };
@@ -189,5 +191,100 @@ describe("verifyLoginCode", () => {
         clientType: "web",
       }),
     ).rejects.toMatchObject({ code: "ACCOUNT_APP_MISMATCH" });
+  });
+});
+
+describe("new-device alert on login", () => {
+  const activeBuyer = {
+    id: "u1",
+    role: "buyer",
+    status: "active",
+    emailVerifiedAt: new Date(),
+    deletedAt: null,
+  };
+  const input = {
+    email: "b@example.com",
+    code: "123456",
+    app: "buyer",
+    device,
+    clientType: "mobile",
+  };
+
+  beforeEach(() => {
+    vi.spyOn(userViewModel, "findByEmail").mockResolvedValue(activeBuyer);
+    vi.spyOn(emailCodeViewModel, "verifyCode").mockResolvedValue(true);
+    vi.spyOn(userViewModel, "recordLogin").mockResolvedValue();
+  });
+
+  it("alerts when the device is new to the account", async () => {
+    const saved = { id: "d1", name: "Pixel" };
+    vi.spyOn(sessionViewModel, "createSession").mockResolvedValue({
+      isNewDevice: true,
+      device: saved,
+    });
+    const alert = vi
+      .spyOn(loginAlertViewModel, "sendNewDeviceAlert")
+      .mockResolvedValue();
+
+    await authViewModel.verifyLoginCode(input);
+
+    expect(alert).toHaveBeenCalledWith(
+      expect.objectContaining({ user: activeBuyer, device: saved }),
+    );
+  });
+
+  it("does not alert for a known device", async () => {
+    vi.spyOn(sessionViewModel, "createSession").mockResolvedValue({
+      isNewDevice: false,
+      device: {},
+    });
+    const alert = vi.spyOn(loginAlertViewModel, "sendNewDeviceAlert");
+
+    await authViewModel.verifyLoginCode(input);
+
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+describe("reportNotMe", () => {
+  const token = "t".repeat(43);
+
+  it("signs out everywhere, locks the account and sends the notice", async () => {
+    vi.spyOn(actionTokenViewModel, "consume").mockResolvedValue({
+      userId: "u1",
+      metadata: { deviceId: "d1" },
+    });
+    vi.spyOn(userViewModel, "getById").mockResolvedValue({
+      id: "u1",
+      deletedAt: null,
+      status: "active",
+    });
+    const revokeAll = vi
+      .spyOn(sessionViewModel, "revokeAllSessions")
+      .mockResolvedValue(3);
+    const lock = vi
+      .spyOn(userViewModel, "lockForSecurity")
+      .mockResolvedValue({ id: "u1", status: "suspended" });
+    const notice = vi
+      .spyOn(loginAlertViewModel, "sendAccountLockedNotice")
+      .mockResolvedValue();
+
+    await authViewModel.reportNotMe({ token });
+
+    expect(revokeAll).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "u1", reason: "security_lock" }),
+    );
+    expect(lock).toHaveBeenCalled();
+    expect(notice).toHaveBeenCalledWith({
+      user: { id: "u1", status: "suspended" },
+    });
+  });
+
+  it("refuses an invalid or used link", async () => {
+    vi.spyOn(actionTokenViewModel, "consume").mockResolvedValue(null);
+
+    await expect(authViewModel.reportNotMe({ token })).rejects.toMatchObject({
+      code: "INVALID_ACTION_TOKEN",
+    });
   });
 });

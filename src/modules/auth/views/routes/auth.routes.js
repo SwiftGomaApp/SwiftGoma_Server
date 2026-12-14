@@ -7,10 +7,12 @@ const {
   registerBody,
   emailBody,
   verifyCodeBody,
+  notMeBody,
 } = require("../../validators/auth.validator");
 const authViewModel = require("../../viewmodels/auth.viewmodel");
 const authPresenter = require("../presenters/auth.presenter");
 const sessionPresenter = require("../../../sessions/views/presenters/session.presenter");
+const sessionCookies = require("../../../sessions/views/presenters/session.cookies");
 
 const router = Router();
 
@@ -29,6 +31,20 @@ router.post(
       context: requestContext(req),
     });
     res.status(202).json(authPresenter.presentCodeSent());
+  },
+);
+
+router.post(
+  "/not-me",
+  authLimiter,
+  validate({ body: notMeBody }),
+  async (req, res) => {
+    await authViewModel.reportNotMe({
+      token: req.validated.body.token,
+      context: requestContext(req),
+    });
+    sessionCookies.clearSessionCookies(res);
+    res.status(200).json(authPresenter.presentAccountLocked());
   },
 );
 

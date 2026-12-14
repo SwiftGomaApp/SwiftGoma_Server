@@ -1,9 +1,10 @@
 const sessionViewModel = require("../../../src/modules/sessions/viewmodels/session.viewmodel");
+const { createError } = require("../../../src/errors");
 const {
   requireAuth,
   requireRole,
+  requireRecentAuth,
 } = require("../../../src/middlewares/requireAuth");
-const { createError } = require("../../../src/errors");
 const { createReq, createRes, nextError } = require("../../helpers/http");
 
 describe("requireAuth", () => {
@@ -71,5 +72,27 @@ describe("requireRole", () => {
     req.auth = { role: "admin" };
     requireRole("admin")(req, createRes(), ok);
     expect(ok).toHaveBeenCalledWith();
+  });
+});
+
+describe("requireRecentAuth", () => {
+  it("allows a login from less than 10 minutes ago", () => {
+    const req = createReq({});
+    req.auth = { authenticatedAt: new Date(Date.now() - 5 * 60 * 1000) };
+    const next = vi.fn();
+
+    requireRecentAuth(req, createRes(), next);
+
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  it("asks to log in again after 10 minutes", () => {
+    const req = createReq({});
+    req.auth = { authenticatedAt: new Date(Date.now() - 11 * 60 * 1000) };
+    const next = vi.fn();
+
+    requireRecentAuth(req, createRes(), next);
+
+    expect(nextError(next).code).toBe("REAUTH_REQUIRED");
   });
 });

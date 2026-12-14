@@ -2,6 +2,9 @@ const { USER_ROLES, USER_STATUSES } = require("../../../config/constants");
 const { createError } = require("../../../errors");
 const userModel = require("../models/user.model");
 
+const SECURITY_LOCK_REASON =
+  "Compte verrouillé après le signalement d'une connexion inconnue. Contactez le support pour le récupérer.";
+
 function normalizeEmail(email) {
   return String(email ?? "")
     .trim()
@@ -61,7 +64,16 @@ function canUseSession(user) {
   );
 }
 
+async function lockForSecurity(user) {
+  if (user.status === USER_STATUSES.BANNED) return user;
+  return userModel.update(user.id, {
+    status: USER_STATUSES.SUSPENDED,
+    statusReason: SECURITY_LOCK_REASON,
+  });
+}
+
 module.exports = {
+  SECURITY_LOCK_REASON,
   normalizeEmail,
   findByEmail,
   getById,
@@ -70,4 +82,5 @@ module.exports = {
   markEmailVerified,
   recordLogin,
   canUseSession,
+  lockForSecurity,
 };
