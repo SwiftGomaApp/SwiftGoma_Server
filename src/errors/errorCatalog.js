@@ -62,6 +62,31 @@ const ERROR_CATALOG = {
     status: 503,
     message: "Service temporairement indisponible.",
   },
+
+  INVALID_CODE: { status: 400, message: "Code invalide ou expiré." },
+  UNDERAGE: {
+    status: 400,
+    message: "Vous devez avoir au moins 18 ans pour créer un compte.",
+  },
+  ACCESS_TOKEN_EXPIRED: { status: 401, message: "Votre session a expiré." },
+  INVALID_REFRESH_TOKEN: {
+    status: 401,
+    message: "Votre session a expiré. Reconnectez-vous.",
+  },
+  SIGNUP_NOT_ALLOWED: {
+    status: 403,
+    message: "L'inscription n'est pas disponible depuis cette application.",
+  },
+  ACCOUNT_APP_MISMATCH: {
+    status: 403,
+    message: "Ce compte ne peut pas se connecter à cette application.",
+  },
+  ACCOUNT_SUSPENDED: { status: 403, message: "Votre compte est suspendu." },
+  ACCOUNT_BANNED: { status: 403, message: "Votre compte est bloqué." },
+  EMAIL_CODE_LIMIT: {
+    status: 429,
+    message: "Trop de codes demandés. Réessayez dans une heure.",
+  },
 };
 
 module.exports = ERROR_CATALOG;

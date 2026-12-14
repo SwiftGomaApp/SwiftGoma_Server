@@ -1,0 +1,91 @@
+const { Router } = require("express");
+const validate = require("../../../../middlewares/validate");
+const { requireClientType } = require("../../../../middlewares/clientType");
+const { authLimiter } = require("../../../../middlewares/rateLimiter");
+const requestContext = require("../../../../utils/requestContext");
+const {
+  registerBody,
+  emailBody,
+  verifyCodeBody,
+} = require("../../validators/auth.validator");
+const authViewModel = require("../../viewmodels/auth.viewmodel");
+const authPresenter = require("../presenters/auth.presenter");
+const sessionPresenter = require("../../../sessions/views/presenters/session.presenter");
+
+const router = Router();
+
+router.post(
+  "/register",
+  authLimiter,
+  requireClientType,
+  validate({ body: registerBody }),
+  async (req, res) => {
+    const { name, email, dateOfBirth, app } = req.validated.body;
+    await authViewModel.register({
+      name,
+      email,
+      dateOfBirth,
+      app,
+      context: requestContext(req),
+    });
+    res.status(202).json(authPresenter.presentCodeSent());
+  },
+);
+
+router.post(
+  "/verify-email/resend",
+  authLimiter,
+  validate({ body: emailBody }),
+  async (req, res) => {
+    await authViewModel.resendVerificationCode({
+      email: req.validated.body.email,
+      context: requestContext(req),
+    });
+    res.status(202).json(authPresenter.presentCodeSent());
+  },
+);
+
+router.post(
+  "/verify-email",
+  authLimiter,
+  requireClientType,
+  validate({ body: verifyCodeBody }),
+  async (req, res) => {
+    const result = await authViewModel.verifyEmail({
+      ...req.validated.body,
+      clientType: req.clientType,
+      context: requestContext(req),
+    });
+    sessionPresenter.send(res, result, req.clientType);
+  },
+);
+
+router.post(
+  "/login/email-code",
+  authLimiter,
+  validate({ body: emailBody }),
+  async (req, res) => {
+    await authViewModel.requestLoginCode({
+      email: req.validated.body.email,
+      context: requestContext(req),
+    });
+    res.status(202).json(authPresenter.presentCodeSent());
+  },
+);
+
+router.post(
+  "/login/email-code/verify",
+  authLimiter,
+  requireClientType,
+  validate({ body: verifyCodeBody }),
+  async (req, res) => {
+    const result = await authViewModel.verifyLoginCode({
+      ...req.validated.body,
+      clientType: req.clientType,
+      context: requestContext(req),
+    });
+    sessionPresenter.send(res, result, req.clientType);
+  },
+);
+
+module.exports = router;

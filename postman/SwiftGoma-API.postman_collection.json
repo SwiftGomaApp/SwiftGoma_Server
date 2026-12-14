@@ -1,555 +1,581 @@
 {
   "info": {
     "name": "SwiftGoma API",
-    "description": "SwiftGoma server: health, app version policy, API v1 gate and core middlewares. Select the 'SwiftGoma - Local' environment before running.",
+    "description": "SwiftGoma Server: auth foundation (sign-up, email verification, email-code login, sessions).\n\nWeb requests use cookies (Postman's cookie jar) and send an Origin header, because the CSRF check needs it on writes that carry the auth cookies.\nMobile requests use Bearer tokens and have cookies turned off, so web cookies never leak into them.\n\nThe 6-digit code appears in the worker console (EMAIL_TRANSPORT=log). Put it in the `emailCode` environment variable before running a Verify request.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
-  "event": [
-    {
-      "listen": "test",
-      "script": {
-        "type": "text/javascript",
-        "exec": [
-          "pm.test('Has X-Request-Id header', function () {",
-          "  pm.response.to.have.header('X-Request-Id');",
-          "});",
-          "",
-          "if (pm.response.code >= 400) {",
-          "  pm.test('Error uses the standard shape', function () {",
-          "    const body = pm.response.json();",
-          "    pm.expect(body.success).to.eql(false);",
-          "    pm.expect(body.error).to.have.property('code');",
-          "    pm.expect(body.error).to.have.property('message');",
-          "    pm.expect(body.error.requestId).to.eql(pm.response.headers.get('X-Request-Id'));",
-          "  });",
-          "}"
-        ]
-      }
-    }
-  ],
   "item": [
     {
       "name": "Health",
       "item": [
         {
           "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "health"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
-                  "const body = pm.response.json();",
-                  "pm.test('Status ok and Redis up', function () {",
-                  "  pm.expect(body.success).to.eql(true);",
-                  "  pm.expect(body.data.status).to.eql('ok');",
-                  "  pm.expect(body.data.dependencies.redis).to.eql('up');",
-                  "});",
-                  "pm.test('Worker status reported', function () {",
-                  "  pm.expect(['up', 'down', 'unknown']).to.include(body.data.dependencies.worker);",
-                  "});",
-                  "pm.test('Security headers present', function () {",
-                  "  pm.response.to.have.header('Content-Security-Policy');",
-                  "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
-                  "  pm.response.to.not.have.header('X-Powered-By');",
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('All dependencies up', () => {",
+                  "  const deps = pm.response.json().data.dependencies;",
+                  "  pm.expect(deps.database).to.eql('up');",
+                  "  pm.expect(deps.redis).to.eql('up');",
                   "});"
                 ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{apiUrl}}/health",
-            "description": "200 when Redis is up, 503 when Redis is down. Worker status is informational (start it with npm run worker:dev)."
-          }
-        },
-        {
-          "name": "Debug error (dev only, tests Sentry)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 500 INTERNAL_ERROR', function () {",
-                  "  pm.response.to.have.status(500);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('INTERNAL_ERROR');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{apiUrl}}/health/debug-error",
-            "description": "Throws on purpose. Creates an issue in Sentry when SENTRY_DSN is set. Not available in production (404 there)."
-          }
+          ]
         }
       ]
     },
     {
-      "name": "App version",
+      "name": "Auth - Web (cookies)",
       "item": [
         {
-          "name": "Version policy (Android)",
+          "name": "1. Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "web" },
+              { "key": "Origin", "value": "{{webOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{userName}}\",\n  \"email\": \"{{userEmail}}\",\n  \"dateOfBirth\": \"{{dateOfBirth}}\",\n  \"app\": \"{{app}}\",\n  \"acceptTerms\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
-                  "const data = pm.response.json().data;",
-                  "pm.test('Returns an update status', function () {",
-                  "  pm.expect(['ok', 'update_available', 'update_required']).to.include(data.status);",
-                  "  pm.expect(data.platform).to.eql('android');",
-                  "  pm.expect(data.currentVersion).to.eql(pm.environment.get('appVersion'));",
-                  "});"
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));",
+                  "console.log('Now copy the code from the worker console into the emailCode variable.');"
                 ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{apiUrl}}/app/version?platform=android&version={{appVersion}}",
-            "description": "Startup check for mobile apps. Result depends on APP_ANDROID_MIN_VERSION / APP_ANDROID_LATEST_VERSION in .env."
-          }
+          ]
         },
         {
-          "name": "Version policy (iOS)",
+          "name": "2. Resend verification code",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "web" },
+              { "key": "Origin", "value": "{{webOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/verify-email/resend",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "verify-email", "resend"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
-                  "pm.test('Platform is ios', function () {",
-                  "  pm.expect(pm.response.json().data.platform).to.eql('ios');",
-                  "});"
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));"
                 ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{apiUrl}}/app/version?platform=ios&version={{appVersion}}"
-          }
+          ]
         },
         {
-          "name": "Missing platform (validation error)",
+          "name": "3. Verify email (logs in)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "web" },
+              { "key": "Origin", "value": "{{webOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"code\": \"{{emailCode}}\",\n  \"app\": \"{{app}}\",\n  \"device\": {\n    \"id\": \"{{webDeviceId}}\",\n    \"name\": \"Postman (web)\",\n    \"platform\": \"web\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/verify-email",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "verify-email"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 400 VALIDATION_FAILED', function () {",
-                  "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_FAILED');",
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('No tokens in the body for web', () => {",
+                  "  pm.expect(pm.response.json().data.tokens).to.be.undefined;",
                   "});",
-                  "pm.test('Details point to the platform field', function () {",
-                  "  const details = pm.response.json().error.details;",
-                  "  pm.expect(details.some(function (d) { return d.field === 'platform' && d.location === 'query'; })).to.eql(true);",
+                  "pm.test('Access cookie set', () => {",
+                  "  pm.expect(pm.cookies.has('swg-access-token')).to.be.true;",
                   "});"
                 ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{apiUrl}}/app/version?version={{appVersion}}"
-          }
+          ]
         },
         {
-          "name": "Unknown platform (validation error)",
+          "name": "4. Request login code",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "web" },
+              { "key": "Origin", "value": "{{webOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login/email-code",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login", "email-code"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 400 VALIDATION_FAILED', function () {",
-                  "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_FAILED');",
-                  "});"
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));",
+                  "console.log('Now copy the login code from the worker console into the emailCode variable.');"
                 ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{apiUrl}}/app/version?platform=windows&version={{appVersion}}"
-          }
+          ]
         },
         {
-          "name": "Invalid semver",
+          "name": "5. Verify login code (logs in)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "web" },
+              { "key": "Origin", "value": "{{webOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"code\": \"{{emailCode}}\",\n  \"app\": \"{{app}}\",\n  \"device\": {\n    \"id\": \"{{webDeviceId}}\",\n    \"name\": \"Postman (web)\",\n    \"platform\": \"web\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login/email-code/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login", "email-code", "verify"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 400 INVALID_APP_VERSION', function () {",
-                  "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_APP_VERSION');",
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Access cookie set', () => {",
+                  "  pm.expect(pm.cookies.has('swg-access-token')).to.be.true;",
                   "});"
                 ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{apiUrl}}/app/version?platform=android&version=abc"
-          }
-        }
-      ]
-    },
-    {
-      "name": "API v1 gate",
-      "description": "No feature routes exist yet under /api/v1, so a request that passes the gate ends in 404 ROUTE_NOT_FOUND. That 404 proves the version and app checks let it through.",
-      "item": [
-        {
-          "name": "Web client passes the gate",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Passes the gate (404 ROUTE_NOT_FOUND)', function () {",
-                  "  pm.response.to.have.status(404);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('ROUTE_NOT_FOUND');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "X-Client-Type", "value": "web" }],
-            "url": "{{apiUrl}}/v1/ping"
-          }
+          ]
         },
         {
-          "name": "Mobile client with current version passes",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Passes the gate (404 ROUTE_NOT_FOUND)', function () {",
-                  "  pm.response.to.have.status(404);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('ROUTE_NOT_FOUND');",
-                  "});",
-                  "const latest = pm.response.headers.get('X-App-Update-Available');",
-                  "if (latest) { console.log('Soft update available: ' + latest); }"
-                ]
-              }
-            }
-          ],
+          "name": "6. Me",
           "request": {
             "method": "GET",
             "header": [
+              { "key": "X-Client-Type", "value": "web" },
+              { "key": "Origin", "value": "{{webOrigin}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "users", "me"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Right user', () => {",
+                  "  pm.expect(pm.response.json().data.user.email).to.eql(pm.environment.get('userEmail').toLowerCase());",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Refresh",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "web" },
+              { "key": "Origin", "value": "{{webOrigin}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Client-Type", "value": "web" },
+              { "key": "Origin", "value": "{{webOrigin}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "logout"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Auth - Mobile (Bearer)",
+      "item": [
+        {
+          "name": "1. Register",
+          "protocolProfileBehavior": { "disableCookies": true },
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
               { "key": "X-Client-Type", "value": "mobile" },
-              { "key": "X-App-Platform", "value": "android" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
               { "key": "X-App-Version", "value": "{{appVersion}}" }
             ],
-            "url": "{{apiUrl}}/v1/ping",
-            "description": "If APP_ANDROID_LATEST_VERSION is higher than appVersion, the response carries X-App-Update-Available."
-          }
-        },
-        {
-          "name": "Mobile client without version",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{userName}}\",\n  \"email\": \"{{userEmail}}\",\n  \"dateOfBirth\": \"{{dateOfBirth}}\",\n  \"app\": \"{{app}}\",\n  \"acceptTerms\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 400 APP_VERSION_REQUIRED', function () {",
-                  "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('APP_VERSION_REQUIRED');",
-                  "});"
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));"
                 ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "2. Verify email (logs in)",
+          "protocolProfileBehavior": { "disableCookies": true },
           "request": {
-            "method": "GET",
-            "header": [{ "key": "X-Client-Type", "value": "mobile" }],
-            "url": "{{apiUrl}}/v1/ping"
-          }
-        },
-        {
-          "name": "Invalid app version header",
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"code\": \"{{emailCode}}\",\n  \"app\": \"{{app}}\",\n  \"device\": {\n    \"id\": \"{{mobileDeviceId}}\",\n    \"name\": \"Postman (Android)\",\n    \"platform\": \"{{appPlatform}}\",\n    \"appVersion\": \"{{appVersion}}\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/verify-email",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "verify-email"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 400 INVALID_APP_VERSION', function () {",
-                  "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_APP_VERSION');",
-                  "});"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const tokens = pm.response.json().data?.tokens;",
+                  "if (tokens) {",
+                  "  pm.environment.set('accessToken', tokens.accessToken);",
+                  "  pm.environment.set('refreshToken', tokens.refreshToken);",
+                  "}"
                 ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "3. Request login code",
+          "protocolProfileBehavior": { "disableCookies": true },
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login/email-code",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login", "email-code"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Verify login code (logs in)",
+          "protocolProfileBehavior": { "disableCookies": true },
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"code\": \"{{emailCode}}\",\n  \"app\": \"{{app}}\",\n  \"device\": {\n    \"id\": \"{{mobileDeviceId}}\",\n    \"name\": \"Postman (Android)\",\n    \"platform\": \"{{appPlatform}}\",\n    \"appVersion\": \"{{appVersion}}\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login/email-code/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login", "email-code", "verify"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const tokens = pm.response.json().data?.tokens;",
+                  "pm.test('Tokens returned', () => pm.expect(tokens).to.be.an('object'));",
+                  "if (tokens) {",
+                  "  pm.environment.set('accessToken', tokens.accessToken);",
+                  "  pm.environment.set('refreshToken', tokens.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Me",
+          "protocolProfileBehavior": { "disableCookies": true },
           "request": {
             "method": "GET",
             "header": [
               { "key": "X-Client-Type", "value": "mobile" },
-              { "key": "X-App-Platform", "value": "android" },
-              { "key": "X-App-Version", "value": "abc" }
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
             ],
-            "url": "{{apiUrl}}/v1/ping"
-          }
-        },
-        {
-          "name": "Outdated app is blocked (needs APP_ANDROID_MIN_VERSION)",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "users", "me"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 403 APP_UPDATE_REQUIRED', function () {",
-                  "  pm.response.to.have.status(403);",
-                  "  const error = pm.response.json().error;",
-                  "  pm.expect(error.code).to.eql('APP_UPDATE_REQUIRED');",
-                  "  pm.expect(error.details).to.have.property('minVersion');",
-                  "  pm.expect(error.details).to.have.property('storeUrl');",
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Refresh",
+          "protocolProfileBehavior": { "disableCookies": true },
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const tokens = pm.response.json().data?.tokens;",
+                  "if (tokens) {",
+                  "  pm.environment.set('previousRefreshToken', pm.environment.get('refreshToken'));",
+                  "  pm.environment.set('accessToken', tokens.accessToken);",
+                  "  pm.environment.set('refreshToken', tokens.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Reuse old refresh token (should revoke)",
+          "protocolProfileBehavior": { "disableCookies": true },
+          "request": {
+            "description": "Wait more than 10 s after '6. Refresh' (the grace window), then run this. It must return 401 and revoke the session: '5. Me' then returns 401 too.",
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{previousRefreshToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('INVALID_REFRESH_TOKEN', () => {",
+                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_REFRESH_TOKEN');",
                   "});"
                 ]
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "8. Logout",
+          "protocolProfileBehavior": { "disableCookies": true },
           "request": {
-            "method": "GET",
+            "method": "POST",
             "header": [
               { "key": "X-Client-Type", "value": "mobile" },
-              { "key": "X-App-Platform", "value": "android" },
-              { "key": "X-App-Version", "value": "{{outdatedAppVersion}}" }
+              { "key": "X-App-Platform", "value": "{{appPlatform}}" },
+              { "key": "X-App-Version", "value": "{{appVersion}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
             ],
-            "url": "{{apiUrl}}/v1/ping",
-            "description": "Only blocks when .env has APP_ANDROID_MIN_VERSION above outdatedAppVersion (e.g. APP_ANDROID_MIN_VERSION=1.2.0). With it empty, this test fails on purpose: there's nothing to enforce."
-          }
-        }
-      ]
-    },
-    {
-      "name": "Middlewares",
-      "item": [
-        {
-          "name": "Unknown route (404)",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "logout"]
+            }
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 404 ROUTE_NOT_FOUND', function () {",
-                  "  pm.response.to.have.status(404);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('ROUTE_NOT_FOUND');",
-                  "});"
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));",
+                  "pm.environment.set('accessToken', '');",
+                  "pm.environment.set('refreshToken', '');"
                 ]
               }
             }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{apiUrl}}/does-not-exist"
-          }
-        },
-        {
-          "name": "Invalid X-Client-Type",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 400 INVALID_CLIENT_TYPE', function () {",
-                  "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_CLIENT_TYPE');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "X-Client-Type", "value": "tv" }],
-            "url": "{{apiUrl}}/health"
-          }
-        },
-        {
-          "name": "Invalid JSON body",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 400 INVALID_JSON', function () {",
-                  "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('INVALID_JSON');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{bad json",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": "{{apiUrl}}/v1/ping"
-          }
-        },
-        {
-          "name": "CSRF: cookie write without web origin is refused",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 403 CSRF_FAILED', function () {",
-                  "  pm.response.to.have.status(403);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('CSRF_FAILED');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              { "key": "Cookie", "value": "swg-access-token=test" },
-              { "key": "Content-Type", "value": "application/json" }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": "{{apiUrl}}/v1/ping"
-          }
-        },
-        {
-          "name": "CSRF: cookie write from web origin passes",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Passes CSRF (404 ROUTE_NOT_FOUND, not 403)', function () {",
-                  "  pm.response.to.have.status(404);",
-                  "  pm.expect(pm.response.json().error.code).to.eql('ROUTE_NOT_FOUND');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              { "key": "Cookie", "value": "swg-access-token=test" },
-              { "key": "X-Client-Type", "value": "web" },
-              { "key": "Origin", "value": "{{webOrigin}}" },
-              { "key": "Content-Type", "value": "application/json" }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": "{{apiUrl}}/v1/ping",
-            "description": "webOrigin must be listed in CORS_ORIGINS in .env."
-          }
-        },
-        {
-          "name": "CORS: allowed origin",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Allow-Origin echoes the web origin', function () {",
-                  "  pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.eql(pm.environment.get('webOrigin'));",
-                  "  pm.expect(pm.response.headers.get('Access-Control-Allow-Credentials')).to.eql('true');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Origin", "value": "{{webOrigin}}" }],
-            "url": "{{apiUrl}}/health"
-          }
-        },
-        {
-          "name": "CORS: unknown origin gets no CORS headers",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('No Access-Control-Allow-Origin header', function () {",
-                  "  pm.response.to.not.have.header('Access-Control-Allow-Origin');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Origin", "value": "https://evil.example" }],
-            "url": "{{apiUrl}}/health"
-          }
-        },
-        {
-          "name": "Request ID is echoed when valid",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('X-Request-Id echoed back', function () {",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.eql('postman-test-request-0001');",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [
-              { "key": "X-Request-Id", "value": "postman-test-request-0001" }
-            ],
-            "url": "{{apiUrl}}/health"
-          }
+          ]
         }
       ]
     }

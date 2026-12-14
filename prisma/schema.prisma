@@ -10,7 +10,7 @@ datasource db {
 enum UserRole {
     buyer
     seller
-    ruder
+    rider
     support
     admin
 
@@ -20,7 +20,7 @@ enum UserRole {
 enum UserStatus {
     pending
     active
-    suspend
+    suspended
     banned
 
     @@map("user_status")
@@ -83,7 +83,7 @@ enum AuthMethod {
     google
     apple
 
-    @@map("auth_mehtod")
+    @@map("auth_method")
 }
 
 enum TwoFactorMethod {

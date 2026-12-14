@@ -5,11 +5,13 @@ const { connectRedis, closeRedis } = require("./src/config/redis");
 const { connectDatabase, closeDatabase } = require("./src/config/database");
 const { closeQueueConnections } = require("./src/config/queue");
 const { closeQueues } = require("./src/queues");
+const tokenService = require("./src/modules/sessions/services/token.service");
 
 let server;
 let isShuttingDown = false;
 
 async function start() {
+  tokenService.assertConfigured();
   await Promise.all([connectRedis(), connectDatabase()]);
 
   const app = require("./src/app");
