@@ -2,6 +2,7 @@ const Sentry = require("@sentry/node");
 const env = require("./src/config/env");
 const logger = require("./src/utils/logger");
 const { connectRedis, closeRedis } = require("./src/config/redis");
+const { connectDatabase, closeDatabase } = require("./src/config/database");
 const { closeQueueConnections } = require("./src/config/queue");
 const { closeQueues } = require("./src/queues");
 
@@ -9,7 +10,7 @@ let server;
 let isShuttingDown = false;
 
 async function start() {
-  await connectRedis();
+  await Promise.all([connectRedis(), connectDatabase()]);
 
   const app = require("./src/app");
 
@@ -27,6 +28,7 @@ async function closeDependencies() {
     ["queues", closeQueues],
     ["queue connections", closeQueueConnections],
     ["redis", closeRedis],
+    ["database", closeDatabase],
   ];
   for (const [name, close] of steps) {
     try {
