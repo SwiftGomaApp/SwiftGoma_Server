@@ -13,11 +13,13 @@ const codeRateLimitModel = require("../models/codeRateLimit.model");
 const CODE_PURPOSES = Object.freeze({
   VERIFY_EMAIL: "verify_email",
   LOGIN: "login",
+  PASSWORD_RESET: "password_reset",
 });
 
 const TEMPLATE_BY_PURPOSE = Object.freeze({
   [CODE_PURPOSES.VERIFY_EMAIL]: "verifyEmail",
   [CODE_PURPOSES.LOGIN]: "loginCode",
+  [CODE_PURPOSES.PASSWORD_RESET]: "passwordReset",
 });
 
 const CODE_LENGTH = 6;

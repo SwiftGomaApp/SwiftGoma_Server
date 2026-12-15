@@ -5,7 +5,12 @@ export type ClientType = "web" | "mobile";
 export type AppPlatform = "android" | "ios" | "web";
 export type UserRole = "buyer" | "seller" | "rider" | "support" | "admin";
 export type UserStatus = "pending" | "active" | "suspended" | "banned";
-export type AuthMethod = "email_code" | "password" | "passkey" | "google" | "apple";
+export type AuthMethod =
+  | "email_code"
+  | "password"
+  | "passkey"
+  | "google"
+  | "apple";
 
 /** Every successful response is wrapped in this envelope */
 export interface ApiEnvelope<T> {
@@ -143,9 +148,23 @@ export interface CodeInput {
   code: string;
 }
 
+export interface PasswordLoginInput {
+  email: string;
+  password: string;
+}
+
+export interface ResetPasswordInput extends CodeInput {
+  /** 8 to 64 characters */
+  newPassword: string;
+}
+
 // ---------- Client state ----------
 
-export type AuthStatus = "idle" | "loading" | "authenticated" | "unauthenticated";
+export type AuthStatus =
+  | "idle"
+  | "loading"
+  | "authenticated"
+  | "unauthenticated";
 
 export interface AuthState {
   status: AuthStatus;
@@ -168,7 +187,10 @@ export interface ClientEvents {
   /** The session ended: go to the login screen */
   sessionEnded: { reason: SessionEndReason };
   /** Login refused: show the "Bloqué" screen with the reason */
-  accountBlocked: { code: "ACCOUNT_SUSPENDED" | "ACCOUNT_BANNED"; reason: string | null };
+  accountBlocked: {
+    code: "ACCOUNT_SUSPENDED" | "ACCOUNT_BANNED";
+    reason: string | null;
+  };
   /** This app (or API) version is no longer accepted: force-update screen */
   updateRequired: {
     code: "APP_UPDATE_REQUIRED" | "API_VERSION_SUNSET";

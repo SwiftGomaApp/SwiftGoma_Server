@@ -129,6 +129,30 @@ await client.auth.logout();
 
 The device ID, the device name, the app and the platform are sent for you at every login.
 
+## Passwords
+
+A password is optional: the email code always works, even while password login is locked.
+
+```ts
+// Login
+try {
+  await client.auth.loginWithPassword({ email, password });
+} catch (error) {
+  if (!isApiError(error)) throw error;
+  if (error.code === "INVALID_CREDENTIALS") showError(error.message); // same for an unknown email
+  if (error.code === "PASSWORD_LOGIN_LOCKED") offerEmailCode(error.retryAfterSeconds);
+}
+
+// Forgotten password: signs out every device and does not log in
+await client.auth.requestPasswordReset({ email });
+await client.auth.resetPassword({ email, code, newPassword }); // then go to the login screen
+
+// Set a first password or change it: this device stays logged in, the others are signed out
+await client.users.setPassword(newPassword); // needs a login < 10 min, else REAUTH_REQUIRED
+```
+
+A new password has 8 to 64 characters. One that is too common, leaked online or equal to the email is refused with `VALIDATION_FAILED`: show `error.validationIssues` under the field. On a forgotten-password reset, the code stays valid, so the user can just pick another password.
+
 ## Sessions and devices
 
 ```ts
@@ -166,7 +190,7 @@ if (token) await client.auth.reportNotMe({ token });
 | `accountBlocked` | Login refused: suspended or banned, with the reason | "Bloqué" screen |
 | `updateRequired` | `APP_UPDATE_REQUIRED` or `API_VERSION_SUNSET` | Force-update screen (`storeUrl`) |
 | `updateAvailable` | Server announced a newer version | Soft prompt |
-| `reauthRequired` | Sensitive action needs a fresh login | Ask for a code again |
+| `reauthRequired` | Sensitive action needs a fresh login | Ask for a code or the password again |
 
 ```ts
 const off = client.on("sessionEnded", ({ reason }) => { /* ... */ });

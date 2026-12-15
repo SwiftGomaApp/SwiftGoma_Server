@@ -64,6 +64,17 @@ function canUseSession(user) {
   );
 }
 
+/** Email code and password logins: verified accounts, never Admin/Support */
+function canLogInByEmail(user) {
+  return Boolean(
+    user &&
+    user.emailVerifiedAt &&
+    !user.deletedAt &&
+    user.role !== USER_ROLES.ADMIN &&
+    user.role !== USER_ROLES.SUPPORT,
+  );
+}
+
 async function lockForSecurity(user) {
   if (user.status === USER_STATUSES.BANNED) return user;
   return userModel.update(user.id, {
@@ -82,5 +93,6 @@ module.exports = {
   markEmailVerified,
   recordLogin,
   canUseSession,
+  canLogInByEmail,
   lockForSecurity,
 };

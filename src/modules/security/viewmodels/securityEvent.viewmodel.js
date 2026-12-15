@@ -16,6 +16,10 @@ const SECURITY_EVENTS = Object.freeze({
   DEVICE_RENAMED: "device_renamed",
   DEVICE_REMOVED: "device_removed",
   ACCOUNT_LOCKED: "account_locked",
+  PASSWORD_LOGIN_FAILED: "password_login_failed",
+  PASSWORD_LOGIN_LOCKED: "password_login_locked",
+  PASSWORD_CHANGED: "password_changed",
+  PASSWORD_RESET: "password_reset",
 });
 
 async function record({

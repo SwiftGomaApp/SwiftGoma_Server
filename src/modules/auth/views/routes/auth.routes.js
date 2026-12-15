@@ -8,11 +8,14 @@ const {
   emailBody,
   verifyCodeBody,
   notMeBody,
+  passwordLoginBody,
+  resetPasswordBody,
 } = require("../../validators/auth.validator");
 const authViewModel = require("../../viewmodels/auth.viewmodel");
 const authPresenter = require("../presenters/auth.presenter");
 const sessionPresenter = require("../../../sessions/views/presenters/session.presenter");
 const sessionCookies = require("../../../sessions/views/presenters/session.cookies");
+const passwordViewModel = require("../../viewmodels/password.viewmodel");
 
 const router = Router();
 
@@ -101,6 +104,54 @@ router.post(
       context: requestContext(req),
     });
     sessionPresenter.send(res, result, req.clientType);
+  },
+);
+
+router.post(
+  "/login/password",
+  authLimiter,
+  requireClientType,
+  validate({ body: passwordLoginBody }),
+  async (req, res) => {
+    try {
+      const result = await authViewModel.loginWithPassword({
+        ...req.validated.body,
+        clientType: req.clientType,
+        context: requestContext(req),
+      });
+      sessionPresenter.send(res, result, req.clientType);
+    } catch (err) {
+      if (err.code === "PASSWORD_LOGIN_LOCKED") {
+        res.set("Retry-After", String(err.details.retryAfterSeconds));
+      }
+      throw err;
+    }
+  },
+);
+
+router.post(
+  "/password/forgot",
+  authLimiter,
+  validate({ body: emailBody }),
+  async (req, res) => {
+    await passwordViewModel.requestPasswordReset({
+      email: req.validated.body.email,
+      context: requestContext(req),
+    });
+    res.status(202).json(authPresenter.presentCodeSent());
+  },
+);
+
+router.post(
+  "/password/reset",
+  authLimiter,
+  validate({ body: resetPasswordBody }),
+  async (req, res) => {
+    await passwordViewModel.resetPassword({
+      ...req.validated.body,
+      context: requestContext(req),
+    });
+    res.status(204).end();
   },
 );
 

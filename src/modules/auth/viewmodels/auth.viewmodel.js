@@ -10,6 +10,8 @@ const sessionViewModel = require("../../sessions/viewmodels/session.viewmodel");
 const securityEventViewModel = require("../../security/viewmodels/securityEvent.viewmodel");
 const emailCodeViewModel = require("./emailCode.viewmodel");
 const loginAlertViewModel = require("./loginAlert.viewmodel");
+const passwordViewModel = require("./password.viewmodel");
+const passwordLockoutViewModel = require("./passwordLockout.viewmodel");
 const actionTokenViewModel = require("../../security/viewmodels/actionToken.viewmodel");
 
 const { SECURITY_EVENTS } = securityEventViewModel;
@@ -64,16 +66,6 @@ function legalConsents(app, context) {
     app,
     ipAddress: context.ip ?? null,
   }));
-}
-
-function canReceiveLoginCode(user) {
-  return Boolean(
-    user &&
-    user.emailVerifiedAt &&
-    !user.deletedAt &&
-    user.role !== USER_ROLES.ADMIN &&
-    user.role !== USER_ROLES.SUPPORT,
-  );
 }
 
 function assertCanLogIn(user, app) {
@@ -209,7 +201,7 @@ async function requestLoginCode({ email, context = {} }) {
   await emailCodeViewModel.assertCanSend(normalizedEmail);
 
   const user = await userViewModel.findByEmail(normalizedEmail);
-  if (!canReceiveLoginCode(user)) return;
+  if (!userViewModel.canLogInByEmail(user)) return;
 
   await emailCodeViewModel.issueCode({
     user,
@@ -218,27 +210,14 @@ async function requestLoginCode({ email, context = {} }) {
   });
 }
 
-async function verifyLoginCode({
-  email,
-  code,
+async function openSession({
+  user,
   app,
   device,
   clientType,
-  context = {},
+  authMethod,
+  context,
 }) {
-  const user = await userViewModel.findByEmail(email);
-  if (!canReceiveLoginCode(user)) throw createError("INVALID_CODE");
-
-  const valid = await emailCodeViewModel.verifyCode({
-    user,
-    purpose: CODE_PURPOSES.LOGIN,
-    code,
-  });
-  if (!valid) {
-    await recordFailedCode(user, CODE_PURPOSES.LOGIN, context);
-    throw createError("INVALID_CODE");
-  }
-
   assertCanLogIn(user, app);
   await userViewModel.recordLogin(user.id);
   const result = await sessionViewModel.createSession({
@@ -246,7 +225,7 @@ async function verifyLoginCode({
     device,
     app,
     clientType,
-    authMethod: "email_code",
+    authMethod,
     context,
   });
 
@@ -258,6 +237,85 @@ async function verifyLoginCode({
     });
   }
   return result;
+}
+
+async function verifyLoginCode({
+  email,
+  code,
+  app,
+  device,
+  clientType,
+  context = {},
+}) {
+  const user = await userViewModel.findByEmail(email);
+  if (!userViewModel.canLogInByEmail(user)) throw createError("INVALID_CODE");
+
+  const valid = await emailCodeViewModel.verifyCode({
+    user,
+    purpose: CODE_PURPOSES.LOGIN,
+    code,
+  });
+  if (!valid) {
+    await recordFailedCode(user, CODE_PURPOSES.LOGIN, context);
+    throw createError("INVALID_CODE");
+  }
+
+  return openSession({
+    user,
+    app,
+    device,
+    clientType,
+    authMethod: "email_code",
+    context,
+  });
+}
+
+async function loginWithPassword({
+  email,
+  password,
+  app,
+  device,
+  clientType,
+  context = {},
+}) {
+  const normalizedEmail = userViewModel.normalizeEmail(email);
+  const { lockMs } = await passwordLockoutViewModel.beginAttempt({
+    email: normalizedEmail,
+    deviceId: device.id,
+  });
+
+  const user = await userViewModel.findByEmail(normalizedEmail);
+  const valid = await passwordViewModel.verifyPassword({
+    userId: userViewModel.canLogInByEmail(user) ? user.id : null,
+    password,
+  });
+
+  if (!valid) {
+    await securityEventViewModel.record({
+      type:
+        lockMs > 0
+          ? SECURITY_EVENTS.PASSWORD_LOGIN_LOCKED
+          : SECURITY_EVENTS.PASSWORD_LOGIN_FAILED,
+      userId: user?.id ?? null,
+      context,
+      metadata: { app },
+    });
+    if (lockMs > 0) throw passwordLockoutViewModel.lockedError(lockMs);
+    throw createError("INVALID_CREDENTIALS");
+  }
+
+  await passwordLockoutViewModel.clear({
+    email: normalizedEmail,
+    deviceId: device.id,
+  });
+  return openSession({
+    user,
+    app,
+    device,
+    clientType,
+    authMethod: "password",
+    context,
+  });
 }
 
 async function reportNotMe({ token, context = {} }) {
@@ -295,5 +353,6 @@ module.exports = {
   verifyEmail,
   requestLoginCode,
   verifyLoginCode,
+  loginWithPassword,
   reportNotMe,
 };

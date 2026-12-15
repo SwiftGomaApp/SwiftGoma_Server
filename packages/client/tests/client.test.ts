@@ -76,6 +76,95 @@ describe("login (mobile)", () => {
   });
 });
 
+describe("passwords", () => {
+  it("logs in with a password and stores the session", async () => {
+    const storage = createMemoryStorage();
+    const server = fakeServer(() => ok(sessionPayload(1)));
+    const client = track(createClient({ baseUrl: BASE, app: "buyer", platform: mobilePlatform(storage), adapter: server.adapter }));
+
+    await client.auth.loginWithPassword({ email: "test@example.com", password: "un cheval vert" });
+
+    expect(server.calls[0]).toMatchObject({
+      method: "POST",
+      url: "/v1/auth/login/password",
+      data: { email: "test@example.com", password: "un cheval vert", app: "buyer", device: { platform: "android" } },
+    });
+    expect(client.getState()).toEqual({ status: "authenticated", user: testUser });
+    const saved = (await storage.getItem("swg.session"))!;
+    expect(JSON.parse(saved)).toMatchObject({ refreshToken: "refresh-1" });
+    expect(saved).not.toContain("un cheval vert");
+  });
+
+  it("reports wrong credentials without trying a refresh", async () => {
+    const server = fakeServer(() => fail(401, "INVALID_CREDENTIALS"));
+    const client = track(createClient({ baseUrl: BASE, app: "buyer", platform: mobilePlatform(), adapter: server.adapter }));
+
+    await expect(client.auth.loginWithPassword({ email: "a@example.com", password: "x" })).rejects.toMatchObject({
+      status: 401,
+      code: "INVALID_CREDENTIALS",
+    });
+    expect(server.calls).toHaveLength(1);
+    expect(client.getState().status).not.toBe("authenticated");
+  });
+
+  it("gives the remaining lockout time", async () => {
+    const server = fakeServer(() => ({
+      ...(fail(429, "PASSWORD_LOGIN_LOCKED", { details: { retryAfterSeconds: 900 } }) as { status: number; data: unknown }),
+      headers: { "retry-after": "900" },
+    }));
+    const client = track(createClient({ baseUrl: BASE, app: "buyer", platform: mobilePlatform(), adapter: server.adapter }));
+
+    await expect(client.auth.loginWithPassword({ email: "a@example.com", password: "x" })).rejects.toMatchObject({
+      code: "PASSWORD_LOGIN_LOCKED",
+      retryAfterSeconds: 900,
+    });
+  });
+
+  it("resets a forgotten password without logging in", async () => {
+    const server = fakeServer((req) =>
+      req.url === "/v1/auth/password/forgot" ? ok({ message: "Code envoyé" }, 202) : { status: 204 },
+    );
+    const client = track(createClient({ baseUrl: BASE, app: "buyer", platform: mobilePlatform(), adapter: server.adapter }));
+
+    await client.auth.requestPasswordReset({ email: "a@example.com" });
+    await client.auth.resetPassword({ email: "a@example.com", code: "123456", newPassword: "un cheval vert" });
+
+    expect(server.calls.map((c) => [c.method, c.url, c.data])).toEqual([
+      ["POST", "/v1/auth/password/forgot", { email: "a@example.com" }],
+      ["POST", "/v1/auth/password/reset", { email: "a@example.com", code: "123456", newPassword: "un cheval vert" }],
+    ]);
+    expect(client.getState().status).not.toBe("authenticated");
+  });
+
+  it("sets the password with the current session and stays logged in", async () => {
+    const server = fakeServer(() => ({ status: 204 }));
+    const client = track(
+      createClient({ baseUrl: BASE, app: "buyer", platform: mobilePlatform(validSessionStorage()), adapter: server.adapter }),
+    );
+    await client.init();
+
+    await client.users.setPassword("un cheval vert");
+
+    const call = server.calls.find((c) => c.url === "/v1/users/me/password")!;
+    expect(call).toMatchObject({ method: "PUT", data: { newPassword: "un cheval vert" } });
+    expect(call.headers.get("Authorization")).toBe("Bearer access-1");
+    expect(client.getState().status).toBe("authenticated");
+  });
+
+  it("asks for a fresh login when the session is too old to change the password", async () => {
+    const server = fakeServer(() => fail(403, "REAUTH_REQUIRED"));
+    const client = track(
+      createClient({ baseUrl: BASE, app: "buyer", platform: mobilePlatform(validSessionStorage()), adapter: server.adapter }),
+    );
+    const reauth = vi.fn();
+    client.on("reauthRequired", reauth);
+
+    await expect(client.users.setPassword("un cheval vert")).rejects.toMatchObject({ code: "REAUTH_REQUIRED" });
+
+    expect(reauth).toHaveBeenCalledOnce();
+  });
+});
+
 describe("token refresh", () => {
   it("refreshes before sending when the access token is about to expire", async () => {
     const server = fakeServer((req) => {
