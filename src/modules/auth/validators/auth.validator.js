@@ -15,6 +15,11 @@ const device = z.object({
   appVersion: z.string().trim().max(32).optional(),
 });
 
+const newPassword = z
+  .string()
+  .min(8, "Le mot de passe doit contenir au moins 8 caractères.")
+  .max(64, "Le mot de passe doit contenir au plus 64 caractères.");
+
 const registerBody = z.object({
   name: z.string().trim().min(2).max(100),
   email,
@@ -36,4 +41,21 @@ const notMeBody = z.object({
 
 const verifyCodeBody = z.object({ email, code, app, device });
 
-module.exports = { registerBody, emailBody, verifyCodeBody, notMeBody };
+const passwordLoginBody = z.object({
+  email,
+  password: z.string().min(1).max(64),
+  app,
+  device,
+});
+const resetPasswordBody = z.object({ email, code, newPassword });
+const changePasswordBody = z.object({ newPassword });
+
+module.exports = {
+  registerBody,
+  emailBody,
+  verifyCodeBody,
+  notMeBody,
+  passwordLoginBody,
+  resetPasswordBody,
+  changePasswordBody,
+};

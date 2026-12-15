@@ -14,6 +14,8 @@ import type {
   SessionEndReason,
   SessionPayload,
   User,
+  PasswordLoginInput,
+  ResetPasswordInput,
 } from "./types";
 
 /** What the endpoint wrappers need from the client core */
@@ -51,6 +53,12 @@ export interface SwiftGomaApi {
     requestLoginCode(input: EmailInput): Promise<MessageResult>;
     /** Logs in with the emailed code */
     verifyLoginCode(input: CodeInput): Promise<LoginResult>;
+    /** Logs in with a password. PASSWORD_LOGIN_LOCKED after 5 failures: offer the email code. */
+    loginWithPassword(input: PasswordLoginInput): Promise<LoginResult>;
+    /** Emails a reset code (same answer whether the account exists or not) */
+    requestPasswordReset(input: EmailInput): Promise<MessageResult>;
+    /** Sets a new password and signs out every device: go to the login screen next */
+    resetPassword(input: ResetPasswordInput): Promise<void>;
     /** Forces a token refresh now (normally automatic). Resolves false if the session is over. */
     refresh(): Promise<boolean>;
     /** Logs out this device. Always clears the local session, even offline. */
@@ -61,6 +69,8 @@ export interface SwiftGomaApi {
   users: {
     /** The logged-in user (also refreshes the cached profile) */
     me(): Promise<User>;
+    /** Sets or changes the password and signs out the other devices. Needs a login < 10 min (else REAUTH_REQUIRED). */
+    setPassword(newPassword: string): Promise<void>;
   };
   sessions: {
     list(): Promise<ActiveSession[]>;
@@ -84,11 +94,11 @@ function encode(id: string): string {
 }
 
 export function createApi(ctx: ApiContext): SwiftGomaApi {
-  async function login(url: string, input: CodeInput): Promise<LoginResult> {
+  async function login(url: string, credentials: CodeInput | PasswordLoginInput): Promise<LoginResult> {
     const payload = await ctx.request<SessionPayload>({
       method: "POST",
       url,
-      data: { email: input.email, code: input.code, app: ctx.app, device: await ctx.deviceInfo() },
+      data: { ...credentials, app: ctx.app, device: await ctx.deviceInfo() },
       withSession: false,
     });
     await ctx.applySession(payload, { announce: true });
@@ -141,6 +151,24 @@ export function createApi(ctx: ApiContext): SwiftGomaApi {
 
       verifyLoginCode: (input) => login("/v1/auth/login/email-code/verify", input),
 
+      loginWithPassword: (input) => login("/v1/auth/login/password", input),
+
+      requestPasswordReset: (input) =>
+        ctx.request<MessageResult>({
+          method: "POST",
+          url: "/v1/auth/password/forgot",
+          data: { email: input.email },
+          withSession: false,
+        }),
+
+      resetPassword: (input) =>
+        ctx.request<void>({
+          method: "POST",
+          url: "/v1/auth/password/reset",
+          data: { email: input.email, code: input.code, newPassword: input.newPassword },
+          withSession: false,
+        }),
+
       refresh: () => ctx.refresh(),
 
       async logout() {
@@ -172,6 +200,9 @@ export function createApi(ctx: ApiContext): SwiftGomaApi {
         await ctx.updateUser(user);
         return user;
       },
+
+      setPassword: (newPassword) =>
+        ctx.request<void>({ method: "PUT", url: "/v1/users/me/password", data: { newPassword } }),
     },
 
     sessions: {

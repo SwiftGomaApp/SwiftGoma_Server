@@ -22,6 +22,8 @@ const REVOKE_REASONS = Object.freeze({
   SIGNED_OUT_OTHERS: "signed_out_others",
   SIGNED_OUT_ALL: "signed_out_all",
   SECURITY_LOCK: "security_lock",
+  PASSWORD_CHANGED: "password_changed",
+  PASSWORD_RESET: "password_reset",
 });
 
 function refreshExpiry() {
@@ -252,14 +254,15 @@ async function revokeUserSession({
   return { current: sessionId === currentSessionId };
 }
 
-async function revokeOtherSessions({ userId, currentSessionId, context = {} }) {
-  const { count } = await sessionModel.revokeAllForUser(
-    userId,
-    REVOKE_REASONS.SIGNED_OUT_OTHERS,
-    {
-      exceptId: currentSessionId,
-    },
-  );
+async function revokeOtherSessions({
+  userId,
+  currentSessionId,
+  reason = REVOKE_REASONS.SIGNED_OUT_OTHERS,
+  context = {},
+}) {
+  const { count } = await sessionModel.revokeAllForUser(userId, reason, {
+    exceptId: currentSessionId,
+  });
   await securityEventViewModel.record({
     type: SECURITY_EVENTS.OTHER_SESSIONS_REVOKED,
     userId,

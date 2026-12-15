@@ -41,6 +41,31 @@ async function sendNewDeviceAlert({ user, device, context = {} }) {
   }
 }
 
+async function sendPasswordChangedNotice({ user }) {
+  try {
+    const token = await actionTokenViewModel.issue({
+      userId: user.id,
+      purpose: ACTION_TOKEN_PURPOSES.NOT_ME,
+      ttlMs: NOT_ME_TTL_MS,
+    });
+
+    await emailService.queueEmail({
+      to: user.email,
+      template: "passwordChanged",
+      data: {
+        name: user.name,
+        notMeUrl: buildNotMeUrl(token),
+        validDays: NOT_ME_VALID_DAYS,
+      },
+    });
+  } catch (err) {
+    logger.error(
+      { err, userId: user.id },
+      "Failed to send password-changed notice",
+    );
+  }
+}
+
 async function sendAccountLockedNotice({ user }) {
   try {
     await emailService.queueEmail({
@@ -61,4 +86,5 @@ module.exports = {
   buildNotMeUrl,
   sendNewDeviceAlert,
   sendAccountLockedNotice,
+  sendPasswordChangedNotice,
 };

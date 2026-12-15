@@ -140,7 +140,7 @@ The role comes from the app used to sign up: the buyer app creates buyers, the s
 - **Refresh token rotation:** reusing an old refresh token revokes the whole session.
 - **Sessions & devices:** users see every device where they are logged in (name, platform, last activity) and can sign out one device or **all other devices**.
 - Max **5 devices**: the 6th login signs out the least recently used device.
-- All sessions are revoked on password change, account suspension or 2FA reset.
+- Changing the password signs out all **other** devices; a forgotten-password reset, an account suspension or a 2FA reset signs out **every** device.
 - New-device login triggers an **email** alert with a "Ce n'était pas moi" link.
 
 **Brute-force protection:** after 5 failures (per account and per device) → 15 min lockout, doubling each time up to 24 h.

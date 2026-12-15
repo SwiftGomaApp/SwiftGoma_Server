@@ -33,6 +33,8 @@ export const SERVER_ERROR_CODES = [
   "EMAIL_CODE_LIMIT",
   "INVALID_ACTION_TOKEN",
   "REAUTH_REQUIRED",
+  "INVALID_CREDENTIALS",
+  "PASSWORD_LOGIN_LOCKED",
 ] as const;
 
 export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number];

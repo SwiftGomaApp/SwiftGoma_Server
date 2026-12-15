@@ -80,7 +80,6 @@ const env = {
     privacyUrl:
       process.env.BRAND_PRIVACY_URL || "https://swiftgoma.com/legal/privacy",
     helpUrl: process.env.BRAND_HELP_URL || "https://swiftgoma.com/help",
-    notMeUrl: toOptional(process.env.AUTH_NOT_ME_URL),
   },
 
   auth: {
@@ -92,6 +91,7 @@ const env = {
     ),
     refreshTokenTtlDays: toNumber(process.env.AUTH_REFRESH_TOKEN_TTL_DAYS, 30),
     cookieDomain: toOptional(process.env.AUTH_COOKIE_DOMAIN),
+    notMeUrl: toOptional(process.env.AUTH_NOT_ME_URL),
     issuer: "swiftgoma-api",
     audience: "swiftgoma",
   },

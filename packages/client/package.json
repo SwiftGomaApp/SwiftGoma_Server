@@ -1,6 +1,6 @@
 {
   "name": "@swiftgomaapp/client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "SwiftGoma API client: server connection and auth for the web (Next.js, Vite) and mobile (Expo) apps",
   "license": "UNLICENSED",
   "type": "module",

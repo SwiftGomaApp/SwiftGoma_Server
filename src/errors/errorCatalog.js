@@ -91,6 +91,15 @@ const ERROR_CATALOG = {
     status: 400,
     message: "Ce lien est invalide ou a expiré.",
   },
+  INVALID_CREDENTIALS: {
+    status: 401,
+    message: "Email ou mot de passe incorrect.",
+  },
+  PASSWORD_LOGIN_LOCKED: {
+    status: 429,
+    message:
+      "Trop de tentatives. Réessayez plus tard ou connectez-vous avec un code reçu par email.",
+  },
   REAUTH_REQUIRED: {
     status: 403,
     message: "Pour votre sécurité, reconnectez-vous pour continuer.",
